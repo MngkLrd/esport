@@ -52,79 +52,10 @@ jobs:
             const errors=[];page.on('pageerror', e=>errors.push(String(e)));
             await page.goto('http://127.0.0.1:8765/',{waitUntil:'networkidle'});
             await page.getByText('Рыночная оценка',{exact:true}).waitFor();
-            await page.getByLabel('Рабочий банк, 
-            await page.getByText('Итоги событий',{exact:true}).waitFor();
-            await page.screenshot({path:process.env.RUNNER_TEMP+'/quant-ui.png',fullPage:true});
-            await page.getByRole('button',{name:/Все итоги/}).click();
-            await page.getByRole('dialog').waitFor();
-            await page.getByRole('button',{name:'Закрыть',exact:true}).click();
-            await page.getByText('Настроить / Авто',{exact:true}).click();
-            await page.frameLocator('iframe').locator('#autoStart').waitFor();
-            if(errors.length)throw Error(errors.join('\n'));
-            await browser.close();
-          })().catch(e=>{console.error(e);process.exit(1)});
-          EOF
-          node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
-      - name: Package verified app
-        run: |
-          printf 'Python unit tests, Next.js typecheck/build, exported HTTP and Chromium smoke tests passed.\n' > QA.txt
-          zip -r Esports_Quant_0.2.8_BUILT.zip esports_quant tests frontend/out START_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat config.json requirements.txt README.md QA.txt -x '*/__pycache__/*' '*.pyc'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Esports-Quant-built
-          path: |
-            esports-quant/Esports_Quant_0.2.8_BUILT.zip
-            ${{ runner.temp }}/quant-ui.png
-,{exact:true}).fill('321');
+            await page.getByLabel('Рабочий банк, $',{exact:true}).fill('321');
             await page.getByLabel('Размер позиции',{exact:true}).selectOption('score');
-            await page.getByLabel('Минимум позиции, 
-            await page.getByText('Итоги событий',{exact:true}).waitFor();
-            await page.screenshot({path:process.env.RUNNER_TEMP+'/quant-ui.png',fullPage:true});
-            await page.getByRole('button',{name:/Все итоги/}).click();
-            await page.getByRole('dialog').waitFor();
-            await page.getByRole('button',{name:'Закрыть',exact:true}).click();
-            await page.getByText('Настроить / Авто',{exact:true}).click();
-            await page.frameLocator('iframe').locator('#autoStart').waitFor();
-            if(errors.length)throw Error(errors.join('\n'));
-            await browser.close();
-          })().catch(e=>{console.error(e);process.exit(1)});
-          EOF
-          node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
-      - name: Package verified app
-        run: |
-          printf 'Python unit tests, Next.js typecheck/build, exported HTTP and Chromium smoke tests passed.\n' > QA.txt
-          zip -r Esports_Quant_0.2.8_BUILT.zip esports_quant tests frontend/out START_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat config.json requirements.txt README.md QA.txt -x '*/__pycache__/*' '*.pyc'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Esports-Quant-built
-          path: |
-            esports-quant/Esports_Quant_0.2.8_BUILT.zip
-            ${{ runner.temp }}/quant-ui.png
-,{exact:true}).fill('2');
-            await page.getByLabel('Максимум позиции, 
-            await page.getByText('Итоги событий',{exact:true}).waitFor();
-            await page.screenshot({path:process.env.RUNNER_TEMP+'/quant-ui.png',fullPage:true});
-            await page.getByRole('button',{name:/Все итоги/}).click();
-            await page.getByRole('dialog').waitFor();
-            await page.getByRole('button',{name:'Закрыть',exact:true}).click();
-            await page.getByText('Настроить / Авто',{exact:true}).click();
-            await page.frameLocator('iframe').locator('#autoStart').waitFor();
-            if(errors.length)throw Error(errors.join('\n'));
-            await browser.close();
-          })().catch(e=>{console.error(e);process.exit(1)});
-          EOF
-          node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
-      - name: Package verified app
-        run: |
-          printf 'Python unit tests, Next.js typecheck/build, exported HTTP and Chromium smoke tests passed.\n' > QA.txt
-          zip -r Esports_Quant_0.2.8_BUILT.zip esports_quant tests frontend/out START_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat config.json requirements.txt README.md QA.txt -x '*/__pycache__/*' '*.pyc'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Esports-Quant-built
-          path: |
-            esports-quant/Esports_Quant_0.2.8_BUILT.zip
-            ${{ runner.temp }}/quant-ui.png
-,{exact:true}).fill('7');
+            await page.getByLabel('Минимум позиции, $',{exact:true}).fill('2');
+            await page.getByLabel('Максимум позиции, $',{exact:true}).fill('7');
             await page.getByLabel('Макс. спред, ¢',{exact:true}).fill('4.2');
             await page.getByLabel('Режим торговли',{exact:true}).selectOption('demo');
             await page.getByLabel('Длительность, с',{exact:true}).fill('12');
@@ -135,34 +66,11 @@ jobs:
             const response=await started;
             if(!response.ok())throw Error(await response.text());
             const request=response.request().postDataJSON();
-            if(request.config.bank!==321||request.config.stake_min!==2||request.config.stake_max!==7||request.config.max_spread!==0.042||request.config.fdm_model!=='high'||request.policy.strategy!=='fdm'||request.mode!=='demo')throw Error('Incorrect FDM quick payload '+JSON.stringify(request));
+            if(request.config.bank!==321||request.config.stake_min!==2||request.config.stake_max!==7||Math.abs(request.config.max_spread-0.042)>1e-9||request.config.fdm_model!=='high'||request.policy.strategy!=='fdm'||request.mode!=='demo')throw Error('Incorrect FDM quick payload '+JSON.stringify(request));
             await page.waitForFunction(async()=>{const s=await (await fetch('/api/state')).json();return s.status==='finished'&&s.config.bank===321&&s.report.fdm_model==='high'});
             await page.getByLabel('FDM эксперимент',{exact:true}).uncheck();
             await page.getByLabel('Размер позиции',{exact:true}).selectOption('fixed');
-            await page.getByLabel('Сумма позиции, 
-            await page.getByText('Итоги событий',{exact:true}).waitFor();
-            await page.screenshot({path:process.env.RUNNER_TEMP+'/quant-ui.png',fullPage:true});
-            await page.getByRole('button',{name:/Все итоги/}).click();
-            await page.getByRole('dialog').waitFor();
-            await page.getByRole('button',{name:'Закрыть',exact:true}).click();
-            await page.getByText('Настроить / Авто',{exact:true}).click();
-            await page.frameLocator('iframe').locator('#autoStart').waitFor();
-            if(errors.length)throw Error(errors.join('\n'));
-            await browser.close();
-          })().catch(e=>{console.error(e);process.exit(1)});
-          EOF
-          node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
-      - name: Package verified app
-        run: |
-          printf 'Python unit tests, Next.js typecheck/build, exported HTTP and Chromium smoke tests passed.\n' > QA.txt
-          zip -r Esports_Quant_0.2.8_BUILT.zip esports_quant tests frontend/out START_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat config.json requirements.txt README.md QA.txt -x '*/__pycache__/*' '*.pyc'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Esports-Quant-built
-          path: |
-            esports-quant/Esports_Quant_0.2.8_BUILT.zip
-            ${{ runner.temp }}/quant-ui.png
-,{exact:true}).fill('5');
+            await page.getByLabel('Сумма позиции, $',{exact:true}).fill('5');
             const baseStarted=page.waitForResponse(r=>r.url().endsWith('/api/start')&&r.request().method()==='POST');
             await page.getByRole('button',{name:'Авто · запуск',exact:true}).click();
             const baseResponse=await baseStarted;

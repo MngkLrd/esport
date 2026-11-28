@@ -52,6 +52,30 @@ jobs:
             const errors=[];page.on('pageerror', e=>errors.push(String(e)));
             await page.goto('http://127.0.0.1:8765/',{waitUntil:'networkidle'});
             await page.getByText('Рыночная оценка',{exact:true}).waitFor();
+            await page.getByLabel('Рабочий банк, $',{exact:true}).waitFor();
+            async function assertGeometry(p, tag){
+              const data=await p.locator('#quick-launch').evaluate(card=>{
+                const cr=card.getBoundingClientRect(),scroll=document.querySelector('[data-testid="workspace-scroll"]'),sr=scroll.getBoundingClientRect();
+                const controls=[...card.querySelectorAll('input,select,button,a')].filter(e=>e.getClientRects().length);
+                return {card:{w:cr.width,h:cr.height},cardScroll:card.scrollHeight,cardClient:card.clientHeight,scroll:{w:scroll.clientWidth,sw:scroll.scrollWidth,h:scroll.clientHeight,sh:scroll.scrollHeight},bad:controls.filter(e=>{const r=e.getBoundingClientRect();return r.width<12||r.height<12||r.top<cr.top-1||r.bottom>cr.bottom+1||r.left<cr.left-1||r.right>cr.right+1||r.left<sr.left-1||r.right>sr.right+1;}).map(e=>e.getAttribute('aria-label')||e.textContent),count:controls.length};
+              });
+              if(data.card.h<180||data.cardScroll>data.cardClient+2||data.bad.length||data.count<10||data.scroll.sw>data.scroll.w+2||data.scroll.sh<=data.scroll.h)throw Error(tag+' clipped layout '+JSON.stringify(data));
+              await p.getByRole('button',{name:'Авто · запуск',exact:true}).click({trial:true});
+              await p.locator('#quick-launch').scrollIntoViewIfNeeded();
+              await p.screenshot({path:process.env.RUNNER_TEMP+'/quant-layout-'+tag+'.png',fullPage:false});
+            }
+            for(const [w,h] of [[1728,900],[1366,768],[1024,768],[390,844]]){
+              await page.setViewportSize({width:w,height:h});
+              await page.getByLabel('Размер позиции',{exact:true}).selectOption('score');
+              await page.getByLabel('FDM эксперимент',{exact:true}).check();
+              for(const theme of ['dark','light','color']){
+                await page.getByLabel('Цветовая тема',{exact:true}).selectOption(theme);
+                await assertGeometry(page,w+'-'+theme);
+              }
+            }
+            await page.setViewportSize({width:1600,height:1000});
+            await page.getByLabel('Цветовая тема',{exact:true}).selectOption('dark');
+
             await page.getByLabel('Рабочий банк, $',{exact:true}).fill('321');
             await page.getByLabel('Размер позиции',{exact:true}).selectOption('score');
             await page.getByLabel('Минимум позиции, $',{exact:true}).fill('2');
@@ -68,6 +92,7 @@ jobs:
             const request=response.request().postDataJSON();
             if(request.config.bank!==321||request.config.stake_min!==2||request.config.stake_max!==7||Math.abs(request.config.max_spread-0.042)>1e-9||request.config.fdm_model!=='high'||request.policy.strategy!=='fdm'||request.mode!=='demo')throw Error('Incorrect FDM quick payload '+JSON.stringify(request));
             await page.waitForFunction(async()=>{const s=await (await fetch('/api/state')).json();return s.status==='finished'&&s.config.bank===321&&s.report.fdm_model==='high'});
+            await page.waitForFunction(()=>!document.querySelector('#quick-launch fieldset').disabled);
             await page.getByLabel('FDM эксперимент',{exact:true}).uncheck();
             await page.getByLabel('Размер позиции',{exact:true}).selectOption('fixed');
             await page.getByLabel('Сумма позиции, $',{exact:true}).fill('5');
@@ -93,10 +118,11 @@ jobs:
       - name: Package verified app
         run: |
           printf 'Python unit tests, Next.js typecheck/build, exported HTTP and Chromium smoke tests passed.\n' > QA.txt
-          zip -r Esports_Quant_0.2.8_BUILT.zip esports_quant tests frontend/out START_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat config.json requirements.txt README.md QA.txt -x '*/__pycache__/*' '*.pyc'
+          zip -r Esports_Quant_0.2.9_BUILT.zip esports_quant tests frontend/out START_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat config.json requirements.txt README.md QA.txt -x '*/__pycache__/*' '*.pyc'
       - uses: actions/upload-artifact@v4
         with:
           name: Esports-Quant-built
           path: |
-            esports-quant/Esports_Quant_0.2.8_BUILT.zip
+            esports-quant/Esports_Quant_0.2.9_BUILT.zip
             ${{ runner.temp }}/quant-ui.png
+            ${{ runner.temp }}/quant-layout-*.png

@@ -125,3 +125,7 @@ Remaining limitations: no dynamic discovery, game telemetry, true pre-match refe
 
 ## 0.2.8
 Native Efferd quick-launch card: bank, fixed/ranged/percentage sizing, maximum spread, Live/Demo, portfolio mode, duration, FDM toggle and four model choices. FDM replaces the three base strategies using the existing policy; no engine or model changes. Quick launch uses the existing API defaults and saved discipline/limit/tracking preferences.
+
+
+## 0.2.9
+Fix intrinsic card height and scroll container; quick launch adapts to actual available width. CI checks the geometry of every visible launch control, vertical scrolling, three themes and desktop/mobile viewport sizes before running the existing end-to-end paper sessions. No calculation changes.

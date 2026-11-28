@@ -1,0 +1,76 @@
+name: Esports Quant integrated frontend
+on:
+  push:
+    branches: [esports-quant-efferd-ui]
+    paths: ['esports-quant/**', '.github/workflows/quant-efferd-build.yml']
+  pull_request:
+    branches: [main]
+    paths: ['esports-quant/**', '.github/workflows/quant-efferd-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: esports-quant
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - working-directory: esports-quant/frontend
+        run: bun install --frozen-lockfile
+      - working-directory: esports-quant/frontend
+        run: bun run typecheck && bun run build
+      - name: Smoke test exported frontend
+        run: |
+          test -f frontend/out/index.html
+          test -f START_WINDOWS.bat
+          python -m esports_quant.webui --no-browser --port 8765 > /tmp/quant-server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8765/api/state >/tmp/quant-state.json && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8765/ >/tmp/quant-index.html
+          grep -q '_next/static' /tmp/quant-index.html
+          curl -fsS 'http://127.0.0.1:8765/legacy?embedded=1' >/dev/null
+          npm install --prefix "$RUNNER_TEMP/quant-smoke" --no-audit --no-fund playwright
+          "$RUNNER_TEMP/quant-smoke/node_modules/.bin/playwright" install --with-deps chromium
+          cat > "$RUNNER_TEMP/quant-smoke/smoke.cjs" <<'EOF'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            const page=await browser.newPage({viewport:{width:1600,height:1000}});
+            const errors=[];page.on('pageerror', e=>errors.push(String(e)));
+            await page.goto('http://127.0.0.1:8765/',{waitUntil:'networkidle'});
+            await page.getByText('Рыночная оценка',{exact:true}).waitFor();
+            await page.getByText('Итоги событий',{exact:true}).waitFor();
+            await page.screenshot({path:process.env.RUNNER_TEMP+'/quant-ui.png',fullPage:true});
+            await page.getByRole('button',{name:/Все итоги/}).click();
+            await page.getByRole('dialog').waitFor();
+            await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+            await page.getByText('Настроить / Авто',{exact:true}).click();
+            await page.frameLocator('iframe').locator('#autoStart').waitFor();
+            if(errors.length)throw Error(errors.join('\n'));
+            await browser.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          EOF
+          node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
+      - name: Package verified app
+        run: |
+          printf 'Python unit tests, Next.js typecheck/build, exported HTTP and Chromium smoke tests passed.\n' > QA.txt
+          zip -r Esports_Quant_0.2.7_BUILT.zip esports_quant tests frontend/out START_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat config.json requirements.txt README.md QA.txt -x '*/__pycache__/*' '*.pyc'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Esports-Quant-built
+          path: |
+            esports-quant/Esports_Quant_0.2.7_BUILT.zip
+            ${{ runner.temp }}/quant-ui.png

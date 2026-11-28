@@ -1,0 +1,6 @@
+0.2.7 source integration — 112/112 Python tests passed.
+46 TS/TSX syntax checks via TypeScript transpileModule (no installed frontend dependencies).
+Byte identity vs 0.2.6 verified for core.py, feed.py, mathmodels.py, recovery.py, research_compare.py, tracking.py, __main__.py.
+Mock static HTTP routes, legacy same-origin frame and path traversal test passed.
+Native frontend build/typecheck/browser rendering NOT performed: npm EAI_AGAIN registry.npmjs.org.
+Private GitHub branch preparation only; repository public, purchased source not uploaded.

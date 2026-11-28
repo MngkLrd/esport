@@ -121,3 +121,7 @@ Remaining limitations: no dynamic discovery, game telemetry, true pre-match refe
 Настройки → расширенные параметры: окно приоритета (0 отключает очередь), резерв и порог. «Авто» использует стандартные параметры очереди; ручной запуск позволяет менять их. «Авто» больше не перезаписывает выбранный лимит исходов. Отчёт содержит ranking, entry_filters.priority_reserve и оценку/уровень приоритета в entry_request. Смена политики, разрыв потока и разрешение рынка удаляют соответствующие кандидаты. Старые ленты без rank_window воспроизводятся без новой очереди; для проверки с ней укажите --config config.json перед replay.
 
 Ограничения: рынок не прогнозируется независимо, нет обученных оценок. Не подтверждена прибыльность или преимущество ранжирования на новых реальных данных. Реальных ордеров нет.
+
+
+## 0.2.8
+Native Efferd quick-launch card: bank, fixed/ranged/percentage sizing, maximum spread, Live/Demo, portfolio mode, duration, FDM toggle and four model choices. FDM replaces the three base strategies using the existing policy; no engine or model changes. Quick launch uses the existing API defaults and saved discipline/limit/tracking preferences.

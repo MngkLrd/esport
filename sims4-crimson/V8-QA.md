@@ -1,0 +1,9 @@
+# Crimson Military V8
+
+Historical inspiration: Russian Imperial Army parade and officer tunics 1907–1913. Sources: https://nvimu.com.ua/novuny/view_fondu/615 (museum; use correct URL https://nvimu.com.ua/novyny/view_fondu/615), https://www.litfund.ru/auction/727/40/, https://www.armforc.su/ufrazvitie_ria.htm . The design remains fictional; no historical rank insignia copied.
+
+Implemented: rounded lined standing collar and edge; raised overlapping front closure; garment waist seam; sculpted sleeve, torso, knee and boot folds; narrower coat tails and closed hems; continuous shoulder-to-hem cape surface; nonuniform folds; separate pocket and closure atlas islands; pocket welt and anchor rings; dragon tail, eye, scales, legs and claws; metal boot eyelets and sculpted sole edge; revised woven material, back seams and approximated sash contact shadows.
+
+LOD0/1: two GEOM resources with 64,113/64,114 vertices and 110,412/120,468 triangles; total 128,227 vertices / 230,880 triangles. LOD2/3: 57,949 vertices / 99,251 triangles per LOD. All 11 resources parsed; six GEOM footers validated including correct zero seam/slot-ray counts and 56-bone palettes; valid weighted bone indices, no unreferenced vertices, finite positions/UVs/normals, no zero normals. 4096x8192 diffuse, 14 mips; 1,032,614 vertex/centroid samples per mip across all six meshes, zero alpha failures. SHA256: d36b97923e1587071a66c6b61022090ec080e2faa2edadd4d2c91791f74ff826.
+
+Limitations: offline static renderer only; no Sims 4 Studio/game validation. Donor seam and slot-ray records remain intentionally empty. Morphs and animation clipping unvalidated. Materials are still procedural; dragon and collar shape remain stylistic approximations. The exact generator and QA script are supplied in Crimson_V8_source.zip separately; this commit is a report, not a source or package upload. Main untouched.

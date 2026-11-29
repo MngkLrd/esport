@@ -1,0 +1,7 @@
+# Crimson Military V7
+
+Experimental local rebuild of the user-provided donor package. LOD0 and LOD1 each reuse two existing CAS GEOM slots: 64,766 vertices / 116,290 triangles and 64,739 vertices / 120,270 triangles. Combined: 129,505 vertices and 236,560 triangles. LOD2/3: 63,514 vertices and 111,567 triangles each. Diffuse atlas 4096 × 8192; 14 mip levels. SHA-256 of local package: `832c64b9134ac321fcba8dbca992876ecb4c93efa3a5fde2064e2e28ee1109ea`.
+
+Offline checks: DBPF 11 resources, six CAS GEOM references present, valid triangle indices, finite position/UV values, all vertices referenced, zero transparent samples at vertices and triangle centroids across 14 diffuse mips. Rest-pose renders of both LOD0 parts generated. Some zero-length normals at degenerate surface poles remain. In-game rendering, body morphs and animation/skin weighting not validated. New topology removes two donor vertex-indexed seam tables; morph compatibility remains an explicit risk. Materials include projected anatomical seam and fold patterns, not scanned fabric. Shoulder drape and waist improved; brooch and boots still require sculptural refinement.
+
+The exact local generator and dependencies are provided separately as Crimson_V7_source.zip; this file records QA only, not a source-code upload. No changes to main.

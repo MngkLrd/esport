@@ -1,0 +1,7 @@
+# Crimson Military V9
+
+V9 targets the user-reported Sims 4 Studio defects in V8. The anterior depth sampler now clamps rays to a fitted chest profile so an open donor lapel cannot pull new front pieces to the back of the jacket. The collar is widened and lowered at its base, the overlapping closure extended, and buttons positioned from the actual closure surface. The dragon features a larger raised faceted ruby, separate bezel and four prongs, revised wings, head, jaw and teeth. New footwear shell, sole and welt geometry overlaps the original shaft; original foot geometry is retained and slightly expanded. New footwear weights are sampled from the corresponding donor boot. The regular drapery mesh was modestly resampled to fit the two existing 16-bit GEOM slots.
+
+Offline QA: 11 DBPF resources; all six GEOM footers parse, 56-bone palettes, valid indices and finite nonzero normals; LOD0/1 each 126229 vertices and 225710 triangles across two slots; LOD2/3 each 57969 vertices and 98525 triangles. All 14 diffuse mips, 1016866 vertex and triangle-centroid samples per mip, zero alpha failures. SHA256: 2f4b1af2e946a049bc6a761c318369c9f9d6702896c7b9e2823d8543a1d58950.
+
+Limitations: no Studio/game execution, no actual skin coverage or animation check; footwear surfaces overlap retained donor geometry and are not proven watertight. Brooch remains stylized. Empty stitch and slot-ray tables remain from V7.1. Exact generator supplied separately in Crimson_V9_source.zip, not uploaded with this report. Main untouched.

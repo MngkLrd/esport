@@ -57,7 +57,7 @@ def synthetic_snapshot(label, index):
     p = .75 if label else .25
     return {
         "t": float(index), "market_probability": market,
-        "expert_predictions": {"market": market, "arf": p, "hat": p, "gnb": p, "lgbm": .5},
+        "expert_predictions": {"market": market, "arf": p, "hat": p, "gnb": p, "lgbm": .5, "tabpfn": .5},
         "raw_prediction": p, "prediction": p, "disagreement": .1,
         "features": features, "age_bucket": index % 8,
     }
@@ -138,7 +138,7 @@ class HybridLearnerTests(unittest.TestCase):
 
     def test_pending_snapshots_and_metadata_survive_restart(self):
         with tempfile.TemporaryDirectory() as root:
-            path = Path(root) / "learning_model_v2.json"
+            path = Path(root) / "learning_model_v3.json"
             first = OnlineLearner(path, enabled=True, observation_seconds=0)
             observe_series(first, market_pair(), 20)
             first._save_state(force=True)
@@ -151,7 +151,7 @@ class HybridLearnerTests(unittest.TestCase):
 
     def test_confirmed_market_history_recovers_deduplication(self):
         with tempfile.TemporaryDirectory() as root:
-            path = Path(root) / "learning_model_v2.json"
+            path = Path(root) / "learning_model_v3.json"
             learner = OnlineLearner(path, enabled=True, observation_seconds=0)
             observe_series(learner, market_pair(), 20)
             learner.resolve("condition", "a", ["a", "b"], 21.)
@@ -173,7 +173,9 @@ class HybridLearnerTests(unittest.TestCase):
         engine.resolve("condition", "a", 23.)
         self.assertEqual(learner.samples, 1)
         report = engine.report()["learning"]
-        self.assertEqual(report["model"], "hybrid_lgbm_arf_hat_v2")
+        self.assertEqual(report["model"], "hybrid_foundation_streaming_v3")
+        self.assertFalse(report["tabpfn"]["enabled"])
+        self.assertEqual(report["tabpfn"]["status"], "disabled")
         self.assertGreater(report["feature_count"], 90)
 
     def test_non_live_restored_market_is_not_entry_eligible(self):
@@ -188,7 +190,7 @@ class HybridLearnerTests(unittest.TestCase):
     def test_lightgbm_trains_on_chronological_event_holdout_in_background(self):
         with tempfile.TemporaryDirectory() as root:
             learner = OnlineLearner(
-                Path(root) / "learning_model_v2.json", enabled=True,
+                Path(root) / "learning_model_v3.json", enabled=True,
                 min_lgbm_markets=60, retrain_every=10,
             )
             for index in range(60):

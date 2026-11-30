@@ -65,7 +65,7 @@ def main():
     print(f'PAPER ONLY | {len(ms)} outcome tokens | {path}',flush=True)
     opts={'portfolio_mode':meta.get('portfolio_mode','compare'),'policy':meta.get('policy')} if args.mode=='replay' else {}
     tracking=args.tracking or ('compact' if args.mode=='live' else 'full')
-    learner=OnlineLearner(pathlib.Path(args.out)/'learning_model_v2.json',enabled=(args.mode=='live'))
+    learner=OnlineLearner(pathlib.Path(args.out)/'learning_model_v3.json',enabled=(args.mode=='live'))
     if args.mode=='live':
         known_assets={m.asset for m in ms}
         for market_meta in learner.restored_markets():

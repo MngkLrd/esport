@@ -33,9 +33,9 @@ import numpy as np
 import river
 from river import drift, forest, naive_bayes, tree
 
-SCHEMA_VERSION = 2
-MODEL_NAME = "hybrid_lgbm_arf_hat_v2"
-EXPERTS = ("market", "arf", "hat", "gnb", "lgbm")
+SCHEMA_VERSION = 3
+MODEL_NAME = "hybrid_foundation_streaming_v3"
+EXPERTS = ("market", "arf", "hat", "gnb", "lgbm", "tabpfn")
 BUCKET_LIMIT = 4
 AGE_BUCKETS = (10., 30., 60., 120., 300., 600., 1800., math.inf)
 MAX_PENDING_MARKETS = 500
@@ -217,9 +217,10 @@ class OnlineLearner:
         self.retrain_every = int(retrain_every)
 
         self.state_path = self.path
-        self.river_path = self.path.with_name("learning_river_v2.pkl") if self.path else None
-        self.lgbm_path = self.path.with_name("learning_lgbm_v2.txt") if self.path else None
-        self.history_path = self.path.with_name("learning_history_v2.jsonl") if self.path else None
+        self.river_path = self.path.with_name("learning_river_v3.pkl") if self.path else None
+        self.lgbm_path = self.path.with_name("learning_lgbm_v3.txt") if self.path else None
+        self.history_path = self.path.with_name("learning_history_v3.jsonl") if self.path else None
+        self.tabpfn_path = self.path.with_name("learning_tabpfn_v3.pkl") if self.path else None
 
         self.arf = forest.ARFClassifier(
             n_models=12, max_features="sqrt", max_depth=12, max_size=32,
@@ -244,11 +245,20 @@ class OnlineLearner:
         self.model_logloss_sum = 0.
         self.market_logloss_sum = 0.
         self.expert_loss_ewma = {name: None for name in EXPERTS}
-        self.expert_weights = {"market": .55, "arf": .20, "hat": .15, "gnb": .10, "lgbm": 0.}
+        self.expert_weights = {
+            "market": .50, "arf": .20, "hat": .15, "gnb": .10,
+            "lgbm": .05, "tabpfn": 0.,
+        }
         self.calibrator = BetaCalibrator()
         self.lgbm = None
         self.lgbm_metrics = None
         self.lgbm_error = None
+        self.tabpfn_enabled = os.environ.get("QUANT_ENABLE_TABPFN", "0") == "1"
+        self.tabpfn_model = None
+        self.tabpfn_status = "waiting_for_training" if self.tabpfn_enabled else "disabled"
+        self.tabpfn_metrics = None
+        self.tabpfn_error = None
+        self.tabpfn_inference_interval = 5.
         self.last_trained_markets = 0
         self.drift_events = 0
         self.drift_cooldown = 0
@@ -270,6 +280,7 @@ class OnlineLearner:
         self._load_history()
         self._load_river()
         self._load_lgbm()
+        self._load_tabpfn()
 
     @property
     def ready(self):
@@ -333,6 +344,7 @@ class OnlineLearner:
             self.last_update = state.get("last_update")
             self.drift_cooldown = max(0, int(state.get("drift_cooldown", 0)))
             self.lgbm_metrics = state.get("lgbm_metrics")
+            self.tabpfn_metrics = state.get("tabpfn_metrics")
         except (OSError, ValueError, TypeError, KeyError) as exc:
             self.load_error = str(exc)
             self.pending = {}
@@ -383,6 +395,31 @@ class OnlineLearner:
         except (OSError, ValueError, lgb.basic.LightGBMError) as exc:
             self.load_error = self.load_error or ("LightGBM model: " + str(exc))
             self.lgbm = None
+
+    def _load_tabpfn(self):
+        if not self.tabpfn_enabled:
+            self.tabpfn_status = "disabled"
+            return
+        try:
+            import tabpfn  # noqa: F401
+        except ImportError:
+            self.tabpfn_status = "dependency_missing"
+            self.tabpfn_error = "Install requirements-foundation.txt and a compatible PyTorch build"
+            return
+        if not self.tabpfn_path or not self.tabpfn_path.is_file():
+            self.tabpfn_status = "waiting_for_training"
+            return
+        try:
+            with self.tabpfn_path.open("rb") as handle:
+                payload = pickle.load(handle)
+            if payload.get("schema_version") != SCHEMA_VERSION:
+                raise ValueError("TabPFN model schema mismatch")
+            self.tabpfn_model = payload["model"]
+            self.tabpfn_metrics = payload.get("metrics")
+            self.tabpfn_status = "loaded"
+        except Exception as exc:
+            self.tabpfn_error = f"{type(exc).__name__}: {exc}"
+            self.tabpfn_status = "load_error"
 
     @staticmethod
     def _validate_snapshot(snapshot):
@@ -462,6 +499,7 @@ class OnlineLearner:
             "drift_cooldown": self.drift_cooldown,
             "last_trained_markets": self.last_trained_markets,
             "lgbm_metrics": self.lgbm_metrics,
+            "tabpfn_metrics": self.tabpfn_metrics,
             "last_update": self.last_update,
             "seen_markets": self.seen_markets[-10000:],
             "pending_markets": list(self.pending.values())[-self.max_pending:],
@@ -663,28 +701,48 @@ class OnlineLearner:
         except (ValueError, ArithmeticError, OverflowError):
             return .5
 
-    def _predict_experts(self, features, market_probability):
+    def _predict_experts(self, features, market_probability, t=None, record=None):
         with self._model_lock:
             predictions = {
                 "market": _clip(market_probability, .0001, .9999),
                 "arf": self._model_probability(self.arf, features),
                 "hat": self._model_probability(self.hat, features),
                 "gnb": self._model_probability(self.gnb, features),
-                "lgbm": .5,
+                "lgbm": .5, "tabpfn": .5,
             }
             model = self.lgbm
+            foundation = self.tabpfn_model
+        vector = np.asarray([[features[name] for name in FEATURES]], dtype=np.float64)
         if model is not None:
             try:
-                vector = np.asarray([[features[name] for name in FEATURES]], dtype=np.float64)
                 predictions["lgbm"] = _clip(float(model.predict(vector)[0]), .0001, .9999)
             except (ValueError, TypeError, lgb.basic.LightGBMError):
                 predictions["lgbm"] = .5
+        if foundation is not None and record is not None:
+            cache = record.get("tabpfn_cache")
+            if cache and t is not None and t - float(cache["t"]) < self.tabpfn_inference_interval:
+                predictions["tabpfn"] = _clip(cache["p"], .0001, .9999)
+            else:
+                try:
+                    probabilities = foundation.predict_proba(vector)
+                    classes = list(foundation.classes_)
+                    positive_index = classes.index(1)
+                    value = _clip(float(probabilities[0, positive_index]), .0001, .9999)
+                    predictions["tabpfn"] = value
+                    if t is not None:
+                        record["tabpfn_cache"] = {"t": float(t), "p": value}
+                    self.tabpfn_status = "ready"
+                except Exception as exc:
+                    self.tabpfn_error = f"{type(exc).__name__}: {exc}"
+                    self.tabpfn_status = "inference_error"
         return predictions
 
     def _combine(self, predictions):
         weights = dict(self.expert_weights)
         if self.lgbm is None:
             weights["lgbm"] = 0.
+        if self.tabpfn_model is None:
+            weights["tabpfn"] = 0.
         total = sum(weights.values())
         if total <= 0:
             return predictions["market"], 0.
@@ -696,8 +754,8 @@ class OnlineLearner:
         )
         return _clip(probability, .0001, .9999), disagreement
 
-    def _snapshot(self, market, t, age, features, market_probability):
-        predictions = self._predict_experts(features, market_probability)
+    def _snapshot(self, market, t, age, features, market_probability, record):
+        predictions = self._predict_experts(features, market_probability, t, record)
         raw, disagreement = self._combine(predictions)
         calibrated = self.calibrator.predict(raw)
         return {
@@ -771,7 +829,7 @@ class OnlineLearner:
         features = self._features(rows, t, age, record["game"], record["kind"])
         if not _finite_features(features):
             return None
-        snapshot = self._snapshot(market, t, age, features, book_a.mid())
+        snapshot = self._snapshot(market, t, age, features, book_a.mid(), record)
         bucket = self._age_bucket(age)
         key = str(bucket)
         count = int(record["bucket_counts"].get(key, 0)) + 1
@@ -847,8 +905,11 @@ class OnlineLearner:
             self.expert_loss_ewma[name] = loss if previous is None else (
                 (1. - alpha) * previous + alpha * loss
             )
-        priors = {"market": .55, "arf": .20, "hat": .15, "gnb": .10,
-                  "lgbm": .20 if self.lgbm is not None else 0.}
+        priors = {
+            "market": .50, "arf": .20, "hat": .15, "gnb": .10,
+            "lgbm": .20 if self.lgbm is not None else 0.,
+            "tabpfn": .20 if self.tabpfn_model is not None else 0.,
+        }
         if self.samples < 20:
             return
         available = [name for name in EXPERTS if priors[name] > 0]
@@ -977,6 +1038,74 @@ class OnlineLearner:
             "training_snapshots": self.training_snapshots, "ready": self.ready,
             "model_status": self.status,
         }
+
+    def _flatten_market_rows(self, records):
+        matrix, labels = [], []
+        for record in records:
+            snapshots = sorted(record["snapshots"], key=lambda item: item["t"])
+            # Equal two-view representation per market: early and late state.
+            # TabPFN releases currently do not support sample weighting.
+            for snapshot in (snapshots[0], snapshots[-1]):
+                matrix.append([float(snapshot["features"][name]) for name in FEATURES])
+                labels.append(int(record["label"]))
+        return np.asarray(matrix, dtype=np.float64), np.asarray(labels, dtype=np.int32)
+
+    def _train_tabpfn(self, records, train_records, valid_records, sample_count_at_start):
+        if not self.tabpfn_enabled:
+            return
+        try:
+            from tabpfn import TabPFNClassifier
+            from tabpfn.constants import ModelVersion
+            x_train, y_train = self._flatten_market_rows(train_records)
+            x_valid, y_valid = self._flatten_market_rows(valid_records)
+            if len(x_train) < 40 or len(x_valid) < 10 or len(set(y_train.tolist())) < 2:
+                self.tabpfn_status = "insufficient_history"
+                return
+            probe = TabPFNClassifier.create_default_for_version(ModelVersion.V3_5_FAST)
+            probe.fit(x_train, y_train)
+            classes = list(probe.classes_)
+            positive_index = classes.index(1)
+            predicted = probe.predict_proba(x_valid)[:, positive_index]
+            model_brier = float(np.mean((predicted - y_valid) ** 2))
+            market_prices = []
+            market_labels = []
+            for record in valid_records:
+                snapshots = sorted(record["snapshots"], key=lambda item: item["t"])
+                for snapshot in (snapshots[0], snapshots[-1]):
+                    market_prices.append(snapshot["market_probability"])
+                    market_labels.append(record["label"])
+            market_brier = float(np.mean(
+                (np.asarray(market_prices) - np.asarray(market_labels)) ** 2
+            ))
+            x_all, y_all = self._flatten_market_rows(records)
+            final_model = TabPFNClassifier.create_default_for_version(ModelVersion.V3_5_FAST)
+            final_model.fit(x_all, y_all)
+            if self.tabpfn_path:
+                tmp = self.tabpfn_path.with_suffix(self.tabpfn_path.suffix + ".tmp")
+                with tmp.open("wb") as handle:
+                    pickle.dump({"schema_version": SCHEMA_VERSION, "model": final_model},
+                                handle, protocol=pickle.HIGHEST_PROTOCOL)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(tmp, self.tabpfn_path)
+            with self._model_lock:
+                self.tabpfn_model = final_model
+            self.tabpfn_metrics = {
+                "validation_markets": len(valid_records),
+                "training_markets": len(train_records),
+                "total_markets": len(records),
+                "validation_brier": model_brier,
+                "market_brier": market_brier,
+                "brier_improvement_vs_market": market_brier - model_brier,
+                "beats_market_brier": model_brier < market_brier,
+                "model_version": "TabPFN-3.5-Fast",
+            }
+            self.tabpfn_error = None
+            self.tabpfn_status = "ready"
+            self._save_state(force=True)
+        except Exception as exc:
+            self.tabpfn_error = f"{type(exc).__name__}: {exc}"
+            self.tabpfn_status = "error"
 
     def _flatten(self, records):
         matrix, labels, weights, markets = [], [], [], []
@@ -1111,6 +1240,7 @@ class OnlineLearner:
             self.lgbm_error = None
             self.last_trained_markets = sample_count_at_start
             self._save_state(force=True)
+            self._train_tabpfn(records, train_records, valid_records, sample_count_at_start)
         except Exception as exc:
             self.lgbm_error = f"{type(exc).__name__}: {exc}"
         finally:
@@ -1172,6 +1302,14 @@ class OnlineLearner:
                 "last_trained_markets": self.last_trained_markets,
                 "validation": self.lgbm_metrics,
                 "error": self.lgbm_error,
+            },
+            "tabpfn": {
+                "enabled": self.tabpfn_enabled,
+                "status": self.tabpfn_status,
+                "model_version": "TabPFN-3.5-Fast",
+                "validation": self.tabpfn_metrics,
+                "error": self.tabpfn_error,
+                "inference_interval_seconds": self.tabpfn_inference_interval,
             },
             "last_update": self.last_update,
             "load_error": self.load_error,

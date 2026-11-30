@@ -90,7 +90,7 @@ class Dashboard:
                     initial_error=str(exc); ms=[]
             ms=[m for m in ms if m.game in games and m.kind in kinds]
             if stop.is_set(): return
-            learner=OnlineLearner(self.root/'learning_model_v2.json',enabled=(mode=='live'))
+            learner=OnlineLearner(self.root/'learning_model_v3.json',enabled=(mode=='live'))
             if mode=='live':
                 known_assets={m.asset for m in ms}
                 for meta in learner.restored_markets():

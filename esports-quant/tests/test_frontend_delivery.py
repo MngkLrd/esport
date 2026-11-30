@@ -1,4 +1,4 @@
-import tempfile,threading,unittest,urllib.request,urllib.error
+import json,tempfile,threading,unittest,urllib.request,urllib.error
 from pathlib import Path
 from unittest.mock import patch
 from http.server import ThreadingHTTPServer
@@ -16,4 +16,12 @@ class FrontendDelivery(unittest.TestCase):
      with self.assertRaises(urllib.error.HTTPError) as cm:urllib.request.urlopen(url+'/_next/%2e%2e/%2e%2e/secret')
      self.assertEqual(cm.exception.code,404)
      self.assertEqual(urllib.request.urlopen(url+'/api/state').status,200)
+     config=json.loads(urllib.request.urlopen(url+'/api/config').read())
+     self.assertEqual(config['fdm_attempts'],3)
+     self.assertEqual(config['fdm_finish'],'first')
+     self.assertAlmostEqual(config['fdm_attempt_decay'],.8)
+     legacy=urllib.request.urlopen(url+'/legacy').read().decode('utf-8')
+     self.assertIn('Максимум попыток (1–3)',legacy)
+     self.assertIn('Следующая попытка, % от предыдущей',legacy)
+     self.assertIn('legacyFdmDefaults',legacy)
     finally:server.shutdown();thread.join()

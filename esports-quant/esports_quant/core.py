@@ -516,7 +516,8 @@ class Engine:
         for priority,pn,a,name,size_score,strength in sorted(ranked,key=lambda x:(-x[0],x[1],x[2],x[3])):
             p=portfolios[pn]; b=self.books[a]; before=p.entry_filters['submitted']
             p.log(t,'signal_candidate',asset=a,signal=name,score=round(size_score,6),
-                  strength=round(strength,6),priority=round(priority,6),mid=b.mid(),
+                  strength=round(strength,6),priority=round(priority,6),
+                  priority_tier='high' if priority>=c.rank_high else 'regular',mid=b.mid(),
                   spread=min(b.asks)-max(b.bids),bid_depth=b.depth('sell'),
                   ask_depth=b.depth('buy'),fee_rate=self.markets[a].fee_rate)
             p.enter(a,b,t,name,score=size_score,priority=priority,strength=strength)

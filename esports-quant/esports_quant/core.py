@@ -196,7 +196,7 @@ class Portfolio:
         self.peak=cfg.bank; self.dd=0.; self.halted=False; self.entries=0; self.exits=0; self.rejects=0
         self.wins=0; self.closed_cost=0.; self.closed_proceeds=0.; self.close_lat=[]; self.exit_started={}
         self.last_depth={}; self.depth_high=defaultdict(dict); self.last_market_close={}; self.settlements=0; self.round_trips=0; self.turnover_buy=0.; self.turnover_sell=0.; self.commission=0.; self.slippage_cost=0.; self.uncertain_entries=0; self.market_cycles=defaultdict(int)
-        self.depth_used=defaultdict(dict); self.entry_lat=[]; self.exit_requests=0; self.partial_exits=0; self.failed_exits=0; self.position_pnl={}; self.mark=cfg.bank; self.risk_equity=cfg.bank; self.data_guard=False; self.last_exit_unit={}; self.last_mid={}; self.fdm_entries=defaultdict(int); self.fdm_pnl=defaultdict(float); self.fdm_won=set(); self.cost_guard_rejects=0; self.entry_filters=defaultdict(int)
+        self.depth_used=defaultdict(dict); self.entry_lat=[]; self.exit_requests=0; self.partial_exits=0; self.failed_exits=0; self.position_pnl={}; self.mark=cfg.bank; self.risk_equity=cfg.bank; self.data_guard=False; self.last_exit_unit={}; self.last_mid={}; self.fdm_entries=defaultdict(int); self.fdm_last_budget=defaultdict(float); self.fdm_pnl=defaultdict(float); self.fdm_won=set(); self.cost_guard_rejects=0; self.entry_filters=defaultdict(int)
     def refresh_depth(self,a,b):
         # Optional sensitivity case: credit only increases at continuously visible levels.
         # Do not replenish on duplicate timestamps, disappearing levels, invalid books or gaps.
@@ -278,7 +278,9 @@ class Portfolio:
         else: base=c.stake
         # FDM de-risks each subsequent filled attempt; it never increases stake after a loss.
         if signal=='fdm' and market is not None:
-            base*=c.fdm_attempt_decay**self.fdm_entries[market]
+            previous=self.fdm_last_budget.get(market)
+            if previous is not None and previous>0:
+                base=min(base,previous*c.fdm_attempt_decay)
         return base
     def enter(self,a,b,t,signal,score=0,priority=None,strength=0.):
         c=self.c; m=self.markets[a]
@@ -365,7 +367,9 @@ class Portfolio:
                 self.pos[a]=Position(a,q,cost,t,o.reason,o.score,o.strength,o.priority,o.signal_mid,o.signal_spread,o.fee_rate); self.position_pnl[a]=0.
                 self.last_mid.pop(a,None)
                 if b.mid() is not None: self.last_mid[a]=b.mid()
-                if o.reason=='fdm': self.fdm_entries[m.market]+=1
+                if o.reason=='fdm':
+                    self.fdm_entries[m.market]+=1
+                    self.fdm_last_budget[m.market]=cost
                 self.log(t,'entry_fill',asset=a,qty=q,cost=cost,expenses=f,latency=t-o.created,
                          signal=o.reason,score=o.score,strength=o.strength,priority=o.priority,
                          signal_mid=o.signal_mid,signal_spread=o.signal_spread,fill_mid=b.mid(),

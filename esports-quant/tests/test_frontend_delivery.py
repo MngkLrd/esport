@@ -25,3 +25,10 @@ class FrontendDelivery(unittest.TestCase):
      self.assertIn('Следующая попытка, % от предыдущей',legacy)
      self.assertIn('legacyFdmDefaults',legacy)
     finally:server.shutdown();thread.join()
+
+ def test_api_default_duration_is_twenty_minutes(self):
+  with tempfile.TemporaryDirectory() as d,patch('esports_quant.webui.threading.Thread') as thread:
+   app=Dashboard(Path(d)/'runs')
+   state=app.start({'mode':'demo','policy':{'strategy':'all'}})
+   self.assertEqual(state['seconds'],1200)
+   self.assertEqual(thread.call_args.kwargs['args'][3],1200)

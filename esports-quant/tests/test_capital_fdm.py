@@ -6,6 +6,32 @@ class CapitalFDM(unittest.TestCase):
     def engine(self,**kwargs):
         c=Config(bank=1000,stake=10,delay=0,depth_haircut=1,max_event=.2,cooldown=0,**kwargs)
         return Engine([Market('a','e','m','CS2','map','Demo','A'),Market('b','e','m','CS2','map','Demo','B')],c,portfolio_mode='shared',policy={'strategy':'fdm'})
+    def test_stale_position_blocks_new_entries(self):
+        ms=[Market('a','e1','m1','CS2','map','A','A'),Market('b','e2','m2','CS2','map','B','B')]
+        e=Engine(ms,Config(bank=100,stake=10,delay=0,depth_haircut=1,max_event=.2,max_exposure=.2),portfolio_mode='shared')
+        p=e.portfolios[0]; b=self.book(1)
+        p.enter('a',b,1,'test'); e.update('a',b,1)
+        self.assertIn('a',p.pos); self.assertFalse(p.data_guard)
+        e.invalidate(2)
+        self.assertTrue(p.data_guard); self.assertFalse(p.halted)
+        p.enter('b',self.book(3),3,'test')
+        self.assertNotIn('b',p.pending)
+        self.assertEqual(p.entry_filters['data_guard'],1)
+
+    def test_loss_limit_is_not_disabled_by_another_stale_position(self):
+        ms=[Market('a','e1','m1','CS2','map','A','A'),Market('b','e2','m2','CS2','map','B','B')]
+        c=Config(bank=100,stake=10,delay=0,depth_haircut=1,max_event=.2,max_exposure=.2,loss_limit=.1)
+        e=Engine(ms,c,portfolio_mode='shared'); p=e.portfolios[0]; good=self.book(1)
+        for a in ('a','b'):
+            p.enter(a,good,1,'test'); e.update(a,good,1)
+        self.assertEqual(len(p.pos),2)
+        e.invalidate(2)
+        self.assertTrue(p.data_guard)
+        e.update('b',Book({.01:1000},{.02:1000},3,3,True),3)
+        self.assertTrue(p.halted)
+        self.assertTrue(p.data_guard)
+        self.assertLessEqual(p.risk_equity,90+1e-8)
+
     def test_sizing_modes(self):
         for mode,score,expected in [('fixed',.9,10),('score',.5,15),('percent',.1,25)]:
             e=self.engine(sizing_mode=mode,stake_min=5,stake_max=25,stake_percent=2.5); p=e.portfolios[0]

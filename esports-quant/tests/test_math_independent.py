@@ -65,7 +65,7 @@ class Regression(unittest.TestCase):
     def test_gap_preserves_mark_without_fake_halt(self):
         c=Config(delay=0,depth_haircut=1,loss_limit=.04); m=Market('a','e','m','CS2','map','A','A'); e=Engine([m],c); p=e.portfolios[0]
         b=Book({.49:100},{.50:100},1,1,True); p.enter('a',b,1,'test'); e.update('a',b,1)
-        before=p.mark; dd=p.dd; e.invalidate(2); self.assertAlmostEqual(p.mark,before); self.assertEqual(p.dd,dd); self.assertFalse(p.halted); self.assertNotIn('a',p.pending); self.assertEqual(p.equity({},2),95); self.assertEqual(p.market_equity({},2)[1],1)
+        before=p.mark; dd=p.dd; e.invalidate(2); self.assertAlmostEqual(p.mark,before); self.assertEqual(p.dd,dd); self.assertFalse(p.halted); self.assertTrue(p.data_guard); self.assertNotIn('a',p.pending); self.assertEqual(p.equity({},2),95); self.assertEqual(p.market_equity({},2)[1],1)
         e.invalidate(1); self.assertEqual(e.t,2)
     def test_old_resolution_ignored(self):
         m=Market('a','e','m','CS2','map','A','A'); e=Engine([m],Config()); e.tick(10)

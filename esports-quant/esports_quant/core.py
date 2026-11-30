@@ -139,6 +139,12 @@ class Position:
     cost: float
     opened: float
     signal: str=""
+    score: float=0.
+    strength: float=0.
+    priority: float|None=None
+    signal_mid: float|None=None
+    signal_spread: float|None=None
+    fee_rate: float=0.
 
 @dataclass
 class Order:
@@ -149,6 +155,12 @@ class Order:
     budget: float=0
     limit: float|None=None
     reason: str=''
+    score: float=0.
+    strength: float=0.
+    priority: float|None=None
+    signal_mid: float|None=None
+    signal_spread: float|None=None
+    fee_rate: float=0.
 
 class Portfolio:
     def __init__(self,name,cfg,markets,emit):
@@ -157,7 +169,7 @@ class Portfolio:
         self.peak=cfg.bank; self.dd=0.; self.halted=False; self.entries=0; self.exits=0; self.rejects=0
         self.wins=0; self.closed_cost=0.; self.closed_proceeds=0.; self.close_lat=[]; self.exit_started={}
         self.last_depth={}; self.depth_high=defaultdict(dict); self.last_market_close={}; self.settlements=0; self.round_trips=0; self.turnover_buy=0.; self.turnover_sell=0.; self.commission=0.; self.slippage_cost=0.; self.uncertain_entries=0; self.market_cycles=defaultdict(int)
-        self.depth_used=defaultdict(dict); self.entry_lat=[]; self.exit_requests=0; self.partial_exits=0; self.failed_exits=0; self.position_pnl={}; self.mark=cfg.bank; self.last_mid={}; self.fdm_entries=defaultdict(int); self.fdm_pnl=defaultdict(float); self.fdm_won=set(); self.cost_guard_rejects=0; self.entry_filters=defaultdict(int)
+        self.depth_used=defaultdict(dict); self.entry_lat=[]; self.exit_requests=0; self.partial_exits=0; self.failed_exits=0; self.position_pnl={}; self.mark=cfg.bank; self.risk_equity=cfg.bank; self.data_guard=False; self.last_exit_unit={}; self.last_mid={}; self.fdm_entries=defaultdict(int); self.fdm_pnl=defaultdict(float); self.fdm_won=set(); self.cost_guard_rejects=0; self.entry_filters=defaultdict(int)
     def refresh_depth(self,a,b):
         # Optional sensitivity case: credit only increases at continuously visible levels.
         # Do not replenish on duplicate timestamps, disappearing levels, invalid books or gaps.
@@ -203,18 +215,44 @@ class Portfolio:
             value+=p.qty*self.last_mid[a] if a in self.last_mid else p.cost
         return value,uncertain
     def risk(self,books,t):
-        self.mark,uncertain=self.market_equity(books,t); self.peak=max(self.peak,self.mark) if not uncertain else self.peak; self.dd=max(self.dd,1-self.mark/self.peak) if not uncertain else self.dd
-        if not uncertain and not self.halted and self.mark<=self.c.bank*(1-self.c.loss_limit)+EPS:
-            self.halted=True; self.log(t,'risk_halt',equity=self.mark)
+        # Risk is measured against net executable liquidation value, not midpoint.
+        # If a position loses a fresh/full exit quote, retain its last known exit
+        # value for marking and freeze new entries until every position is observable.
+        value=self.cash; uncertain=0
+        for a,pos in self.pos.items():
+            b=books.get(a); q=proceeds=0.
+            if b and b.fresh(t,self.c.stale):
+                q,proceeds,_=self.quote(a,b,'sell',qty=pos.qty)
+                if q+EPS>=pos.qty:
+                    self.last_exit_unit[a]=max(0.,proceeds/pos.qty)
+                else:
+                    uncertain+=1
+            else:
+                uncertain+=1
+            cached=self.last_exit_unit.get(a,0.)
+            value+=proceeds+max(0.,pos.qty-q)*cached if q>EPS else pos.qty*cached
+        was_guarded=self.data_guard
+        self.data_guard=uncertain>0
+        self.risk_equity=value
+        self.mark,_=self.market_equity(books,t)
+        self.peak=max(self.peak,self.risk_equity)
+        self.dd=max(self.dd,1-self.risk_equity/self.peak)
+        if self.data_guard!=was_guarded:
+            self.log(t,'data_guard_on' if self.data_guard else 'data_guard_off',
+                     uncertain_positions=uncertain,risk_equity=self.risk_equity)
+        if not self.halted and self.risk_equity<=self.c.bank*(1-self.c.loss_limit)+EPS:
+            self.halted=True
+            self.log(t,'risk_halt',equity=self.risk_equity,midpoint_equity=self.mark,data_guard=self.data_guard)
             # Submitted orders remain outstanding in this delayed FAK model.
     def position_budget(self,score):
         c=self.c
         if c.sizing_mode=='percent': return c.bank*c.stake_percent/100
         if c.sizing_mode=='score': return c.stake_min+(c.stake_max-c.stake_min)*max(0,min(1,score))
         return c.stake
-    def enter(self,a,b,t,signal,score=0,priority=None):
+    def enter(self,a,b,t,signal,score=0,priority=None,strength=0.):
         c=self.c; m=self.markets[a]
         if self.halted: self.entry_filters['halted']+=1; return
+        if self.data_guard: self.entry_filters['data_guard']+=1; return
         if a in self.pos or a in self.pending: self.entry_filters['occupied']+=1; return
         if t<self.cool.get(a,0): self.entry_filters['cooldown']+=1; return
         if not b.fresh(t,c.stale) or b.mid() is None or not m.live: self.entry_filters['invalid_or_inactive']+=1; return
@@ -246,8 +284,14 @@ class Portfolio:
         if friction>=c.stop*c.entry_cost_guard:
             self.cost_guard_rejects+=1; self.entry_filters['friction']+=1; return
         self.entry_filters['submitted']+=1
-        self.pending[a]=Order(a,'buy',t,t+c.delay,budget,limit,signal)
-        self.log(t,'entry_request',asset=a,budget=budget,limit=limit,signal=signal,**({'priority':round(priority,6),'priority_tier':'high' if priority>=c.rank_high else 'regular'} if priority is not None else {}))
+        signal_mid=b.mid(); signal_spread=min(b.asks)-max(b.bids)
+        self.pending[a]=Order(a,'buy',t,t+c.delay,budget,limit,signal,
+                              float(score),float(strength),priority,signal_mid,signal_spread,m.fee_rate)
+        self.log(t,'entry_request',asset=a,budget=budget,limit=limit,signal=signal,
+                 score=round(float(score),6),strength=round(float(strength),6),
+                 signal_mid=signal_mid,signal_spread=signal_spread,fee_rate=m.fee_rate,
+                 bid_depth=b.depth('sell'),ask_depth=b.depth('buy'),
+                 **({'priority':round(priority,6),'priority_tier':'high' if priority>=c.rank_high else 'regular'} if priority is not None else {}))
     def exit(self,a,t,reason):
         if a in self.pending: return
         if a not in self.exit_started:
@@ -266,13 +310,30 @@ class Portfolio:
                 self.pending.pop(a)
                 if q<=EPS:
                     self.rejects+=1; self.log(t,'entry_unfilled',asset=a); self.cool[a]=t+c.cooldown; return
+                spread=min(b.asks)-max(b.bids)
+                exitq,exitvalue,_=self.quote(a,b,'sell',qty=q)
+                # Revalidate the delayed order against the book that actually arrives.
+                # If full exit depth is unavailable, preserve the simulated fill and
+                # activate the data guard; a partial book is not a valid friction estimate.
+                friction=None
+                if exitq+EPS>=q:
+                    worst_unit=o.limit+fee(1,o.limit,m.fee_rate)+c.slippage
+                    friction=max(1-exitvalue/cost,1-(exitvalue/q)/worst_unit)
+                if spread>c.max_spread or (friction is not None and friction>=c.stop*c.entry_cost_guard):
+                    self.rejects+=1; self.entry_filters['execution_guard']+=1
+                    self.log(t,'entry_execution_rejected',asset=a,spread=spread,friction=friction,
+                             signal=o.reason,score=o.score,strength=o.strength,priority=o.priority)
+                    self.cool[a]=t+c.cooldown; return
                 q,cost,f=self.fill(a,b,'buy',budget=min(o.budget,self.cash),limit=o.limit)
                 self.cash-=cost; self.fees+=f; self.commission+=f-q*c.slippage; self.slippage_cost+=q*c.slippage; self.turnover_buy+=cost-f; self.entries+=1; self.entry_lat.append(t-o.created); self.entry_lat=self.entry_lat[-10000:] if len(self.entry_lat)>10000 else self.entry_lat
-                self.pos[a]=Position(a,q,cost,t,o.reason); self.position_pnl[a]=0.
+                self.pos[a]=Position(a,q,cost,t,o.reason,o.score,o.strength,o.priority,o.signal_mid,o.signal_spread,o.fee_rate); self.position_pnl[a]=0.
                 self.last_mid.pop(a,None)
                 if b.mid() is not None: self.last_mid[a]=b.mid()
                 if o.reason=='fdm': self.fdm_entries[m.market]+=1
-                self.log(t,'entry_fill',asset=a,qty=q,cost=cost,expenses=f,latency=t-o.created)
+                self.log(t,'entry_fill',asset=a,qty=q,cost=cost,expenses=f,latency=t-o.created,
+                         signal=o.reason,score=o.score,strength=o.strength,priority=o.priority,
+                         signal_mid=o.signal_mid,signal_spread=o.signal_spread,fill_mid=b.mid(),
+                         fill_spread=spread,fee_rate=m.fee_rate)
                 if self.halted: self.exit(a,t,'risk_halt_after_fill')
                 elif self.quote(a,b,'sell',qty=q)[0]+EPS<q: self.exit(a,t,'liquidity_loss_after_fill')
                 return
@@ -282,9 +343,11 @@ class Portfolio:
                     cost=p.cost*q/p.qty; self.cash+=proceeds; self.realized+=proceeds-cost; self.position_pnl[a]+=proceeds-cost
                     self.closed_cost+=cost; self.closed_proceeds+=proceeds; self.fees+=f; self.commission+=f-q*c.slippage; self.slippage_cost+=q*c.slippage; self.turnover_sell+=proceeds+f
                     p.qty-=q; p.cost-=cost
-                    self.log(t,'exit_fill',asset=a,qty=q,proceeds=proceeds,pnl=proceeds-cost,remaining=p.qty,expenses=f)
+                    self.log(t,'exit_fill',asset=a,qty=q,proceeds=proceeds,pnl=proceeds-cost,remaining=p.qty,expenses=f,
+                             reason=o.reason,exit_mid=b.mid(),exit_spread=min(b.asks)-max(b.bids),
+                             signal=p.signal,score=p.score,strength=p.strength,priority=p.priority)
                 if p.qty<=EPS:
-                    self.exits+=1; self.wins+=self.finish_cycle(a,p); self.close_lat.append(t-self.exit_started.pop(a)); self.close_lat=self.close_lat[-10000:] if len(self.close_lat)>10000 else self.close_lat; self.pos.pop(a); self.pending.pop(a); self.cool[a]=t+c.cooldown; self.last_market_close[m.market]=t; self.market_cycles[m.market]+=1; self.round_trips+=1; return
+                    self.exits+=1; self.wins+=self.finish_cycle(a,p,t); self.close_lat.append(t-self.exit_started.pop(a)); self.close_lat=self.close_lat[-10000:] if len(self.close_lat)>10000 else self.close_lat; self.pos.pop(a); self.pending.pop(a); self.cool[a]=t+c.cooldown; self.last_market_close[m.market]=t; self.market_cycles[m.market]+=1; self.round_trips+=1; return
                 if q>EPS: self.partial_exits+=1
                 else: self.failed_exits+=1
                 o.due=t+max(c.retry,c.delay); self.log(t,'exit_retry',asset=a,remaining=p.qty)
@@ -298,8 +361,11 @@ class Portfolio:
             elif q+EPS>=p.qty and r>=c.take: self.exit(a,t,'take')
             elif q+EPS>=p.qty and r<=-c.stop: self.exit(a,t,'stop')
             elif q+EPS<p.qty: self.exit(a,t,'liquidity_loss')
-    def finish_cycle(self,a,p):
+    def finish_cycle(self,a,p,t):
         pnl=self.position_pnl.pop(a,0.)
+        self.last_exit_unit.pop(a,None)
+        self.log(t,'cycle_closed',asset=a,signal=p.signal,pnl=pnl,opened=p.opened,
+                 holding_seconds=max(0.,t-p.opened),score=p.score,strength=p.strength,priority=p.priority)
         if p.signal=='fdm':
             k=self.markets[a].market; self.fdm_pnl[k]+=pnl
             if pnl>EPS: self.fdm_won.add(k)
@@ -310,7 +376,7 @@ class Portfolio:
             self.uncertain_entries+=1; self.log(t,"entry_unobserved_resolution",asset=a)
         if p:
             value=p.qty*payout; pnl=value-p.cost; self.cash+=value; self.realized+=pnl; self.exits+=1
-            self.closed_cost+=p.cost; self.closed_proceeds+=value; self.position_pnl[a]=self.position_pnl.get(a,0)+pnl; self.wins+=self.finish_cycle(a,p)
+            self.closed_cost+=p.cost; self.closed_proceeds+=value; self.position_pnl[a]=self.position_pnl.get(a,0)+pnl; self.wins+=self.finish_cycle(a,p,t)
             self.exit_started.pop(a,None); self.market_cycles[self.markets[a].market]+=1; self.settlements+=1; self.log(t,'settlement',asset=a,payout=payout,pnl=pnl)
     def scenario_exposure(self):
         groups=defaultdict(list)
@@ -326,7 +392,7 @@ class Portfolio:
         return result
     def summary(self,books,t):
         def quant(xs,p): return sorted(xs)[math.ceil(len(xs)*p)-1] if xs else None
-        return {'strategy':self.name,'cash':round(self.cash,4),'equity_conservative':round(self.equity(books,t),4),'equity_market':round(self.market_equity(books,t)[0],4),'unpriced_positions':self.market_equity(books,t)[1],'cost_guard_rejects':self.cost_guard_rejects,'entry_filters':dict(self.entry_filters),'fdm_attempts':dict(self.fdm_entries),'fdm_market_pnl':dict(self.fdm_pnl),'realized_pnl':round(self.realized,4),'expenses':round(self.fees,4),'commission':round(self.commission,4),'slippage_cost':round(self.slippage_cost,4),'buy_turnover':round(self.turnover_buy,4),'sell_turnover':round(self.turnover_sell,4),'market_cycles':dict(self.market_cycles),'binary_market_exposure':self.scenario_exposure(),'round_trips':self.round_trips,'settled_positions':self.settlements,'uncertain_entries':self.uncertain_entries,'entries':self.entries,'closed':self.exits,'wins':self.wins,'open_positions':len(self.pos),'pending':len(self.pending),'open_cost':round(sum(p.cost for p in self.pos.values()),4),'max_drawdown':round(self.dd,4),'halted':self.halted,'entry_rejects':self.rejects,'exit_requests':self.exit_requests,'partial_exit_attempts':self.partial_exits,'failed_exit_attempts':self.failed_exits,'entry_p95_s':quant(self.entry_lat,.95),'exit_p95_s':quant(self.close_lat,.95),'unclosed_exit_ages_s':[round(t-start,3) for start in self.exit_started.values()],'positions':[{'asset':a,'quantity':p.qty,'cost':p.cost,'opened':p.opened,'exit_pending':a in self.exit_started} for a,p in self.pos.items()],'orders':[asdict(o) for o in self.pending.values()],'accounting_error':round(self.cash+sum(p.cost for p in self.pos.values())-self.c.bank-self.realized,10)}
+        return {'strategy':self.name,'cash':round(self.cash,4),'equity_conservative':round(self.equity(books,t),4),'equity_market':round(self.market_equity(books,t)[0],4),'unpriced_positions':self.market_equity(books,t)[1],'cost_guard_rejects':self.cost_guard_rejects,'entry_filters':dict(self.entry_filters),'fdm_attempts':dict(self.fdm_entries),'fdm_market_pnl':dict(self.fdm_pnl),'realized_pnl':round(self.realized,4),'expenses':round(self.fees,4),'commission':round(self.commission,4),'slippage_cost':round(self.slippage_cost,4),'buy_turnover':round(self.turnover_buy,4),'sell_turnover':round(self.turnover_sell,4),'market_cycles':dict(self.market_cycles),'binary_market_exposure':self.scenario_exposure(),'round_trips':self.round_trips,'settled_positions':self.settlements,'uncertain_entries':self.uncertain_entries,'entries':self.entries,'closed':self.exits,'wins':self.wins,'open_positions':len(self.pos),'pending':len(self.pending),'open_cost':round(sum(p.cost for p in self.pos.values()),4),'max_drawdown':round(self.dd,4),'risk_equity':round(self.risk_equity,4),'data_guard':self.data_guard,'liquidation_gap':round(self.mark-self.risk_equity,4),'halted':self.halted,'entry_rejects':self.rejects,'exit_requests':self.exit_requests,'partial_exit_attempts':self.partial_exits,'failed_exit_attempts':self.failed_exits,'entry_p95_s':quant(self.entry_lat,.95),'exit_p95_s':quant(self.close_lat,.95),'unclosed_exit_ages_s':[round(t-start,3) for start in self.exit_started.values()],'positions':[{'asset':a,'quantity':p.qty,'cost':p.cost,'opened':p.opened,'exit_pending':a in self.exit_started} for a,p in self.pos.items()],'orders':[asdict(o) for o in self.pending.values()],'accounting_error':round(self.cash+sum(p.cost for p in self.pos.values())-self.c.bank-self.realized,10)}
 
 class Engine:
     """Each strategy sees the same tape with independent counterfactual capital/depth."""
@@ -376,7 +442,7 @@ class Engine:
         for a in removed:
             self.books.pop(a,None)
             for p in self.portfolios:
-                p.last_depth.pop(a,None); p.last_mid.pop(a,None)
+                p.last_depth.pop(a,None); p.last_mid.pop(a,None); p.last_exit_unit.pop(a,None)
                 if not p.depth_used.get(a):
                     p.depth_used.pop(a,None); p.depth_high.pop(a,None)
                 # Preserve simulated consumed liquidity and per-market cycle history on re-entry.
@@ -445,11 +511,15 @@ class Engine:
             priority=self.priority(p,a,b,size_score,strength)
             if priority is None:
                 self.rank_stats['unrankable']+=1; continue
-            ranked.append((priority,pn,a,name,size_score))
+            ranked.append((priority,pn,a,name,size_score,strength))
         self.rank_stats['ranked']+=len(ranked)
-        for priority,pn,a,name,size_score in sorted(ranked,key=lambda x:(-x[0],x[1],x[2],x[3])):
-            p=portfolios[pn]; before=p.entry_filters['submitted']
-            p.enter(a,self.books[a],t,name,score=size_score,priority=priority)
+        for priority,pn,a,name,size_score,strength in sorted(ranked,key=lambda x:(-x[0],x[1],x[2],x[3])):
+            p=portfolios[pn]; b=self.books[a]; before=p.entry_filters['submitted']
+            p.log(t,'signal_candidate',asset=a,signal=name,score=round(size_score,6),
+                  strength=round(strength,6),priority=round(priority,6),mid=b.mid(),
+                  spread=min(b.asks)-max(b.bids),bid_depth=b.depth('sell'),
+                  ask_depth=b.depth('buy'),fee_rate=self.markets[a].fee_rate)
+            p.enter(a,b,t,name,score=size_score,priority=priority,strength=strength)
             if p.entry_filters['submitted']>before:
                 self.rank_stats['submitted']+=1
                 self.rank_stats['high_submitted' if priority>=c.rank_high else 'regular_submitted']+=1
@@ -521,12 +591,12 @@ class Engine:
                 for name in eligible:
                     if (p.name=='shared' or p.name==name) and signals[name]:
                         size_score=decision['score'] if name=='fdm' and decision else max(0,min(1,(scores[name]-c.min_signal)/(2*c.min_signal)))
-                        if not c.rank_window:
-                            p.enter(a,b,t,name,score=size_score); break
-                        if a in p.pos or a in p.pending or p.halted or t<p.cool.get(a,0): continue
                         strength=(decision['score'] if name=='fdm' and decision else
                                   .5*max(0,imb)+.5*min(1,max(0,change)/(2*c.min_signal)) if name=='imbalance' else
                                   min(1,max(0,scores[name])/(2*c.min_signal)))
+                        if not c.rank_window:
+                            p.enter(a,b,t,name,score=size_score,strength=strength); break
+                        if a in p.pos or a in p.pending or p.halted or p.data_guard or t<p.cool.get(a,0): continue
                         self.offer(p,a,t,name,size_score,strength)
         self.timings.append((time.perf_counter_ns()-start)/1e6)
         if len(self.timings)>10000: self.timings=self.timings[-5000:]

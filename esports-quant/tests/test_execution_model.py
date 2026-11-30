@@ -10,6 +10,15 @@ class ExecutionModel(unittest.TestCase):
         self.e=Engine([self.m],self.c); self.p=self.e.portfolios[0]
     def book(self,t,bid=.49,ask=.5,depth=100):
         return Book({bid:depth} if bid else {},{ask:depth} if ask else {},t,t,True)
+    def test_delayed_entry_rechecks_spread_before_fill(self):
+        self.p.enter('a',self.book(1),1,'test')
+        self.assertIn('a',self.p.pending)
+        self.e.update('a',Book({.45:1000},{.51:1000},4,4,True),4)
+        self.assertNotIn('a',self.p.pos)
+        self.assertNotIn('a',self.p.pending)
+        self.assertEqual(self.p.entry_filters['execution_guard'],1)
+        self.assertEqual(self.p.rejects,1)
+
     def test_submitted_buy_can_partially_fill_below_order_minimum(self):
         self.p.enter('a',self.book(1),1,'test'); self.e.update('a',self.book(4,depth=2),4)
         self.assertAlmostEqual(self.p.pos['a'].qty,2)

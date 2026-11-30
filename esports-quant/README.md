@@ -1,4 +1,4 @@
-# Esports Quant 0.2.7 — native Efferd source integration (not built)
+# Esports Quant 0.2.10 — native Efferd source integration (not built)
 
 **This ZIP contains the original template source and private derivative. Do not publish it in a public GitHub repository.** The original template license was not included in the supplied archive; check your license before sharing. All virtual trading logic is unchanged from 0.2.6.
 
@@ -126,6 +126,11 @@ Remaining limitations: no dynamic discovery, game telemetry, true pre-match refe
 ## 0.2.8
 Native Efferd quick-launch card: bank, fixed/ranged/percentage sizing, maximum spread, Live/Demo, portfolio mode, duration, FDM toggle and four model choices. FDM replaces the three base strategies using the existing policy; no engine or model changes. Quick launch uses the existing API defaults and saved discipline/limit/tracking preferences.
 
+
+## 0.2.10
+- Risk guard now uses executable liquidation value (fees, slippage and available depth), not midpoint. A stale or insufficiently liquid position activates a data guard that blocks new entries; the global loss limit continues to evaluate using last known liquidation marks instead of silently suspending itself.
+- Delayed entries are rechecked against the execution-time spread and, when full exit depth is visible, round-trip friction. Rejected orders are logged.
+- Compact event logs now retain signal candidate score/strength, rank, spread/depth, fee rate, entry/exit conditions and closed-cycle P&L. Scores remain heuristics, not probabilities; this release does not claim a positive trading edge.
 
 ## 0.2.9
 Fix intrinsic card height and scroll container; quick launch adapts to actual available width. CI checks the geometry of every visible launch control, vertical scrolling, three themes and desktop/mobile viewport sizes before running the existing end-to-end paper sessions. No calculation changes.

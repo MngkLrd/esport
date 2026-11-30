@@ -1,6 +1,7 @@
-0.2.7 source integration — 112/112 Python tests passed.
-46 TS/TSX syntax checks via TypeScript transpileModule (no installed frontend dependencies).
-Byte identity vs 0.2.6 verified for core.py, feed.py, mathmodels.py, recovery.py, research_compare.py, tracking.py, __main__.py.
-Mock static HTTP routes, legacy same-origin frame and path traversal test passed.
-Native frontend build/typecheck/browser rendering NOT performed: npm EAI_AGAIN registry.npmjs.org.
-Private GitHub branch preparation only; repository public, purchased source not uploaded.
+Esports Quant 0.3.3 — source and package validation
+138/138 Python unit tests passed in GitHub Actions.
+Next.js dependency-aware typecheck and production static build passed.
+Local HTTP and Chromium responsive-layout smoke tests passed; runtime and visual QA artifacts uploaded.
+FDM defaults: maximum 3 filled attempts per binary market; each next stake is capped at 80% of the previous actual fill; stop after the first profitable closed position. No martingale.
+Legacy tapes retain their recorded FDM semantics during replay.
+PAPER ONLY. The hybrid learner is shadow-only and has no live match telemetry. Positive EV and profitability have not been established.

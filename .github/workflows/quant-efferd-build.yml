@@ -33,8 +33,9 @@ jobs:
         run: bun run typecheck && bun run build
       - name: Smoke test exported frontend
         run: |
-          test -f frontend/out/index.html
-          test -f START_WINDOWS.bat
+          test -f "$RUNNER_TEMP/quant-package/frontend/out/index.html"
+          test -f "$RUNNER_TEMP/quant-package/SETUP_PYTHON_WINDOWS.bat"
+          cd "$RUNNER_TEMP/quant-package"
           python -m esports_quant.webui --no-browser --port 8765 > /tmp/quant-server.log 2>&1 &
           pid=$!
           trap 'kill "$pid" || true' EXIT
@@ -115,22 +116,26 @@ jobs:
           })().catch(e=>{console.error(e);process.exit(1)});
           EOF
           node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
-      - name: Package verified app
+      - name: Stage packaged app for smoke test
         run: |
-          printf 'Esports Quant 0.3.3. 138 Python tests, hybrid model training, Next.js typecheck/build, exported HTTP and Chromium responsive-layout smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root.\n' > QA.txt
-          mkdir -p "$RUNNER_TEMP/quant-package"
-          cp -a esports_quant tests frontend/out START_WINDOWS.bat START_FOUNDATION_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat config.json requirements.txt requirements-foundation.txt README.md QA.txt "$RUNNER_TEMP/quant-package/"
+          printf 'Esports Quant 0.3.4. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root. Python dependencies are installed automatically into .venv on first launch.\n' > QA.txt
+          mkdir -p "$RUNNER_TEMP/quant-package/frontend"
+          cp -a esports_quant tests START_WINDOWS.bat START_FOUNDATION_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat SETUP_PYTHON_WINDOWS.bat config.json requirements.txt requirements-foundation.txt README.md QA.txt "$RUNNER_TEMP/quant-package/"
+          cp -a frontend/out "$RUNNER_TEMP/quant-package/frontend/"
           find "$RUNNER_TEMP/quant-package" -type d -name __pycache__ -prune -exec rm -rf {} +
           find "$RUNNER_TEMP/quant-package" -type f -name '*.pyc' -delete
+      - name: Package verified app
+        run: |
+          printf 'Esports Quant 0.3.4. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed.\n' > "$RUNNER_TEMP/quant-package/QA.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: Esports-Quant-0.3.3
+          name: Esports-Quant-0.3.4
           path: ${{ runner.temp }}/quant-package/
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: Esports-Quant-visual-QA-0.3.3
+          name: Esports-Quant-visual-QA-0.3.4
           path: |
             ${{ runner.temp }}/quant-ui.png
             ${{ runner.temp }}/quant-layout-*.png

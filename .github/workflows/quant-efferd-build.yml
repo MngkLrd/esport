@@ -33,7 +33,7 @@ jobs:
         run: bun run typecheck && bun run build
       - name: Stage packaged app for smoke test
         run: |
-          printf 'Esports Quant 0.3.5. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root. Python dependencies are installed automatically into .venv on first launch.\n' > QA.txt
+          printf 'Esports Quant 0.3.5. 139 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root. Python dependencies are installed automatically into .venv on first launch.\n' > QA.txt
           mkdir -p "$RUNNER_TEMP/quant-package/frontend"
           cp -a esports_quant tests START_WINDOWS.bat START_FOUNDATION_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat SETUP_PYTHON_WINDOWS.bat config.json requirements.txt requirements-foundation.txt README.md QA.txt "$RUNNER_TEMP/quant-package/"
           cp -a frontend/out "$RUNNER_TEMP/quant-package/frontend/"
@@ -131,7 +131,7 @@ jobs:
           node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
       - name: Package verified app
         run: |
-          printf 'Esports Quant 0.3.5. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed.\n' > "$RUNNER_TEMP/quant-package/QA.txt"
+          printf 'Esports Quant 0.3.5. 139 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed.\n' > "$RUNNER_TEMP/quant-package/QA.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: Esports-Quant-0.3.5

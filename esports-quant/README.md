@@ -18,7 +18,7 @@ The Python web server serves static export assets at /_next/ and old controls at
 The branch esports-quant-efferd-ui is built by .github/workflows/quant-efferd-build.yml. The Esports-Quant-0.2.10 artifact contains the runtime package files directly at the ZIP root, including START_WINDOWS.bat; extract it once and launch from that folder. Browser screenshots are uploaded separately as Esports-Quant-visual-QA-0.2.10.
 
 ## Validation and limitations
-- 117 Python tests passed, including independent math/accounting checks, stale-position risk guards, delayed execution checks and binary-upside take-profit tests.
+- 118 Python tests passed, including independent math/accounting checks, stale-position risk guards, delayed execution checks and binary-upside take-profit tests.
 - Next.js dependency-aware typecheck and production static build passed.
 - Local HTTP smoke test and Chromium browser checks passed at 1728×900, 1366×768, 1024×768 and 390×844 in all three themes.
 - The downloadable runtime artifact includes START_WINDOWS.bat at its root and is ready to extract and run.

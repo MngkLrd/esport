@@ -874,7 +874,13 @@ class OnlineLearner:
                 target = bool(label)
                 self.arf.learn_one(features, target, w=weight)
                 self.hat.learn_one(features, target, w=weight)
-                self.gnb.learn_one(features, target, w=weight)
+            # GaussianNB in River has no sample-weight argument. Train it on
+            # one market-level aggregate so a long market still has unit weight.
+            mean_features = {
+                name: sum(s["features"][name] for s in snapshots) / len(snapshots)
+                for name in FEATURES
+            }
+            self.gnb.learn_one(mean_features, bool(label))
 
     def resolve(self, market, winner, assets, t):
         if not self.enabled:

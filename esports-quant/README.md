@@ -1,4 +1,4 @@
-# Esports Quant 0.2.10 — native Efferd source integration (not built)
+# Esports Quant 0.2.10 — native Efferd runtime package
 
 **This package includes a derivative of the purchased Efferd template.** The original template license was not included in the supplied archive; use and redistribution remain subject to the license purchased by the user. Version 0.2.10 updates risk controls, execution diagnostics and achievable take-profit logic. This remains a paper-only price-action research engine, not a calibrated sports outcome model.
 

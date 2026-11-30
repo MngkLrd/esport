@@ -1,4 +1,5 @@
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,115 +8,160 @@ from esports_quant.core import Book, Config, Engine, Market
 from esports_quant.learning import FEATURES, OnlineLearner
 
 
-def make_book(mid, t, depth=100):
-    return Book({mid - .005: depth}, {mid + .005: depth}, float(t), float(t), True)
+def make_book(mid, t, depth=100., skew=0.):
+    bids = {
+        round(mid - .01, 4): depth * (1. + skew),
+        round(mid - .02, 4): depth * .8,
+        round(mid - .03, 4): depth * .6,
+        round(mid - .04, 4): depth * .4,
+        round(mid - .05, 4): depth * .2,
+    }
+    asks = {
+        round(mid + .01, 4): depth * (1. - skew),
+        round(mid + .02, 4): depth * .8,
+        round(mid + .03, 4): depth * .6,
+        round(mid + .04, 4): depth * .4,
+        round(mid + .05, 4): depth * .2,
+    }
+    return Book(bids, asks, float(t), float(t), True)
 
 
-def sample(market, features=None, prediction=.5, base_mid=.5):
+def market_pair():
     return {
-        "market": market, "event": "event", "game": "CS2", "kind": "map",
-        "asset_a": "a", "asset_b": "b", "base_mid": base_mid,
-        "features": features or {name: 0. for name in FEATURES},
-        "observed_at": 20., "prediction": prediction,
+        "a": Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),
+        "b": Market("b", "event", "condition", "CS2", "map", "Map winner", "B"),
     }
 
 
-class OnlineLearnerTests(unittest.TestCase):
-    def test_waits_for_causal_paired_observation_window(self):
-        learner = OnlineLearner(enabled=True, observation_seconds=10, min_samples=1)
-        markets = {
-            "a": Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),
-            "b": Market("b", "event", "condition", "CS2", "map", "Map winner", "B"),
-        }
-        books = {}
-        for t, mid in ((0, .60), (5, .62)):
-            books["a"] = make_book(mid, t)
-            books["b"] = make_book(1 - mid, t)
-            self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, t, 5))
-        books["a"] = make_book(.65, 10)
-        books["b"] = make_book(.35, 10)
-        observed = learner.observe("condition", ["a", "b"], markets, books, 10, 5)
-        self.assertIsNotNone(observed)
-        self.assertAlmostEqual(observed["market_probability"], .65)
-        self.assertEqual(observed["training_samples"], 0)
-        self.assertEqual(len(learner.pending), 1)
-        self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 10, 5))
+def observe_series(learner, markets, end=45):
+    books = {}
+    output = None
+    for t in range(end + 1):
+        p = .58 + .04 * math.sin(t / 7.)
+        books["a"] = make_book(p, t, depth=100 + t, skew=.25 * math.sin(t / 3.))
+        books["b"] = make_book(1. - p, t, depth=120 - min(t, 80), skew=-.2 * math.cos(t / 4.))
+        result = learner.observe("condition", ["a", "b"], markets, books, float(t), 5.)
+        if result is not None:
+            output = result
+    return output
 
-    def test_long_unobserved_interval_restarts_the_window(self):
-        learner = OnlineLearner(enabled=True, observation_seconds=10)
-        markets = {
-            "a": Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),
-            "b": Market("b", "event", "condition", "CS2", "map", "Map winner", "B"),
-        }
+
+def synthetic_snapshot(label, index):
+    features = {name: 0. for name in FEATURES}
+    features["market_mid"] = .72 if label else .28
+    features["market_logit"] = math.log(features["market_mid"] / (1. - features["market_mid"]))
+    features["a_ret_5"] = 1. if label else -1.
+    features["pair_return_diff_5"] = 2. if label else -2.
+    features["game_cs2"] = 1.
+    market = features["market_mid"]
+    p = .75 if label else .25
+    return {
+        "t": float(index), "market_probability": market,
+        "expert_predictions": {"market": market, "arf": p, "hat": p, "gnb": p, "lgbm": .5},
+        "raw_prediction": p, "prediction": p, "disagreement": .1,
+        "features": features, "age_bucket": index % 8,
+    }
+
+
+class HybridLearnerTests(unittest.TestCase):
+    def test_feature_schema_is_large_finite_and_multiscale(self):
+        learner = OnlineLearner(enabled=True, observation_seconds=0)
+        output = observe_series(learner, market_pair(), 45)
+        self.assertIsNotNone(output)
+        self.assertGreaterEqual(len(FEATURES), 90)
+        record = learner.pending["condition"]
+        self.assertGreater(len(record["snapshots"]), 4)
+        self.assertLessEqual(len(record["snapshots"]), 32)
+        features = record["snapshots"][-1]["features"]
+        self.assertEqual(set(features), set(FEATURES))
+        self.assertTrue(all(math.isfinite(v) for v in features.values()))
+        self.assertIn("a_vol_60", features)
+        self.assertIn("a_ofi_15", features)
+        self.assertIn("pair_depth_ratio", features)
+        self.assertIn("a_micro_edge", features)
+
+    def test_order_flow_imbalance_responds_to_queue_changes(self):
+        learner = OnlineLearner(enabled=True, observation_seconds=0)
+        markets = market_pair()
         books = {"a": make_book(.60, 0), "b": make_book(.40, 0)}
-        learner.observe("condition", ["a", "b"], markets, books, 0, 5)
-        books = {"a": make_book(.62, 20), "b": make_book(.38, 20)}
-        self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 20, 5))
-        books = {"a": make_book(.64, 25), "b": make_book(.36, 25)}
-        self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 25, 5))
-        books = {"a": make_book(.66, 30), "b": make_book(.34, 30)}
-        self.assertIsNotNone(learner.observe("condition", ["a", "b"], markets, books, 30, 5))
+        learner.observe("condition", ["a", "b"], markets, books, 0., 5.)
+        books["a"] = make_book(.60, 1, depth=200, skew=.8)
+        books["b"] = make_book(.40, 1, depth=100, skew=0.)
+        result = learner.observe("condition", ["a", "b"], markets, books, 1., 5.)
+        self.assertIsNotNone(result)
+        features = learner.pending["condition"]["snapshots"][-1]["features"]
+        self.assertNotEqual(features["a_ofi"], 0.)
 
-    def test_gap_resets_uncommitted_price_path(self):
-        learner = OnlineLearner(enabled=True, observation_seconds=10)
-        markets = {
-            "a": Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),
-            "b": Market("b", "event", "condition", "CS2", "map", "Map winner", "B"),
-        }
-        books = {"a": make_book(.60, 0), "b": make_book(.40, 0)}
-        self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 0, 5))
-        learner.gap()
-        books = {"a": make_book(.62, 10), "b": make_book(.38, 10)}
-        self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 10, 5))
-        books = {"a": make_book(.63, 15), "b": make_book(.37, 15)}
-        self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 15, 5))
-        books = {"a": make_book(.64, 20), "b": make_book(.36, 20)}
-        self.assertIsNotNone(learner.observe("condition", ["a", "b"], markets, books, 20, 5))
+    def test_market_uses_multiple_frozen_predictions_then_trains_once(self):
+        learner = OnlineLearner(enabled=True, observation_seconds=0)
+        output = observe_series(learner, market_pair(), 45)
+        self.assertIsNotNone(output)
+        record = learner.pending["condition"]
+        before = [x["prediction"] for x in record["snapshots"]]
+        self.assertGreater(len(before), 1)
+        result = learner.resolve("condition", "a", ["a", "b"], 46.)
+        self.assertEqual(result["status"], "trained")
+        self.assertEqual(result["training_markets"], 1)
+        self.assertEqual(result["snapshots_used"], len(before))
+        self.assertEqual(learner.training_snapshots, len(before))
+        self.assertNotIn("condition", learner.pending)
+        self.assertEqual(learner.resolve("condition", "a", ["a", "b"], 47.)["status"], "duplicate")
 
-    def test_update_learns_residual_from_confirmed_outcome(self):
-        learner = OnlineLearner(enabled=True, min_samples=2, learning_rate=.05, l2=0)
-        features = {name: 0. for name in FEATURES}
-        features["momentum_5"] = 1.
-        for i in range(12):
-            market = f"market-{i}"
-            learner.pending[market] = sample(market, features, learner.predict(.5, features), .5)
-            result = learner.resolve(market, "a", ["a", "b"], i + 1)
-            self.assertEqual(result["status"], "trained")
-        self.assertEqual(learner.samples, 12)
-        self.assertGreater(learner.weights["momentum_5"], 0)
-        self.assertGreater(learner.predict(.5, features), .5)
-        self.assertTrue(learner.ready)
-
-    def test_prequential_prediction_is_frozen_before_later_model_updates(self):
-        learner = OnlineLearner(enabled=True, min_samples=1)
-        learner.pending["market"] = sample("market", prediction=.5, base_mid=.7)
-        learner.bias = 2.
-        result = learner.resolve("market", "a", ["a", "b"], 30)
-        self.assertEqual(result["prediction_before_update"], .5)
-        self.assertAlmostEqual(learner.model_brier_sum, .25)
-        self.assertAlmostEqual(learner.market_brier_sum, .09)
-
-    def test_ambiguous_and_unobserved_results_do_not_train(self):
-        learner = OnlineLearner(enabled=True)
-        self.assertEqual(learner.resolve("missing", "a", ["a", "b"], 1)["status"], "no_pre_result_sample")
-        learner.pending["market"] = sample("market")
-        self.assertEqual(learner.resolve("market", "other", ["a", "b"], 2)["status"], "ambiguous")
+    def test_ambiguous_result_does_not_train_or_discard_snapshots(self):
+        learner = OnlineLearner(enabled=True, observation_seconds=0)
+        observe_series(learner, market_pair(), 20)
+        result = learner.resolve("condition", "unknown", ["a", "b"], 21.)
+        self.assertEqual(result["status"], "ambiguous")
         self.assertEqual(learner.samples, 0)
-        self.assertIn("market", learner.pending)
+        self.assertIn("condition", learner.pending)
 
-    def test_state_persists_weights_pending_and_deduplication(self):
+    def test_demo_or_replay_cannot_collect_or_train(self):
+        learner = OnlineLearner(enabled=False, observation_seconds=0)
+        markets = market_pair()
+        books = {"a": make_book(.6, 0), "b": make_book(.4, 0)}
+        self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 0., 5.))
+        self.assertEqual(learner.resolve("condition", "a", ["a", "b"], 1.)["status"], "disabled")
+        self.assertEqual(learner.samples, 0)
+
+    def test_pending_snapshots_and_metadata_survive_restart(self):
         with tempfile.TemporaryDirectory() as root:
-            path = Path(root) / "learning_model.json"
-            first = OnlineLearner(path, enabled=True, min_samples=1)
-            first.pending["market"] = sample("market", prediction=.6, base_mid=.6)
-            first.resolve("market", "a", ["a", "b"], 5)
-            second = OnlineLearner(path, enabled=True, min_samples=1)
-            self.assertEqual(second.samples, 1)
-            self.assertIn("market", second._seen)
-            result = second.resolve("market", "a", ["a", "b"], 6)
-            self.assertEqual(result["status"], "duplicate")
-            self.assertEqual(second.samples, 1)
-            self.assertTrue(json.loads(path.read_text())["weights"])
+            path = Path(root) / "learning_model_v2.json"
+            first = OnlineLearner(path, enabled=True, observation_seconds=0)
+            observe_series(first, market_pair(), 20)
+            first._save_state(force=True)
+            second = OnlineLearner(path, enabled=True, observation_seconds=0)
+            self.assertIn("condition", second.pending)
+            self.assertGreater(len(second.pending["condition"]["snapshots"]), 0)
+            restored = second.restored_markets()
+            self.assertEqual({x["asset"] for x in restored}, {"a", "b"})
+            self.assertTrue(all(x["live"] is False for x in restored))
+
+    def test_confirmed_market_history_recovers_deduplication(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "learning_model_v2.json"
+            learner = OnlineLearner(path, enabled=True, observation_seconds=0)
+            observe_series(learner, market_pair(), 20)
+            learner.resolve("condition", "a", ["a", "b"], 21.)
+            learner._save_state(force=True)
+            restored = OnlineLearner(path, enabled=True, observation_seconds=0)
+            self.assertIn("condition", restored._seen)
+            self.assertEqual(restored.resolve("condition", "a", ["a", "b"], 22.)["status"], "duplicate")
+
+    def test_engine_trains_only_on_confirmed_market_resolution(self):
+        markets = list(market_pair().values())
+        learner = OnlineLearner(enabled=True, observation_seconds=0)
+        engine = Engine(markets, Config(stale=5), learner=learner)
+        for t in range(22):
+            p = .58 + .03 * math.sin(t / 4.)
+            engine.update("a", make_book(p, t), float(t))
+            engine.update("b", make_book(1. - p, t), float(t))
+        self.assertEqual(learner.samples, 0)
+        self.assertIn("condition", learner.pending)
+        engine.resolve("condition", "a", 23.)
+        self.assertEqual(learner.samples, 1)
+        report = engine.report()["learning"]
+        self.assertEqual(report["model"], "hybrid_lgbm_arf_hat_v2")
+        self.assertGreater(report["feature_count"], 90)
 
     def test_non_live_restored_market_is_not_entry_eligible(self):
         markets = [
@@ -126,56 +172,39 @@ class OnlineLearnerTests(unittest.TestCase):
         self.assertEqual(engine.subscribed, {"a", "b"})
         self.assertEqual(engine.entry_assets, set())
 
-    def test_pending_learning_market_is_pinned_in_catalog(self):
-        markets = [
-            Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),
-            Market("b", "event", "condition", "CS2", "map", "Map winner", "B"),
-        ]
-        learner = OnlineLearner(enabled=True)
-        learner.pending["condition"] = sample("condition")
-        engine = Engine(markets, Config(), learner=learner)
-        plan = engine.catalog_plan([], 2, 1)
-        self.assertEqual({m["asset"] for m in plan["markets"]}, {"a", "b"})
-        self.assertEqual(plan["eligible"], [])
+    def test_lightgbm_trains_on_chronological_event_holdout_in_background(self):
+        with tempfile.TemporaryDirectory() as root:
+            learner = OnlineLearner(
+                Path(root) / "learning_model_v2.json", enabled=True,
+                min_lgbm_markets=60, retrain_every=10,
+            )
+            for index in range(60):
+                label = index % 2
+                snapshots = [synthetic_snapshot(label, index * 3 + j) for j in range(3)]
+                learner.history.append({
+                    "market": f"market-{index}", "event": f"event-{index}",
+                    "game": "CS2", "kind": "map", "resolved_at": float(index),
+                    "label": label, "snapshots": snapshots,
+                })
+            learner.samples = 60
+            learner._maybe_schedule_lgbm()
+            self.assertIsNotNone(learner._training_thread)
+            learner._training_thread.join(60)
+            self.assertFalse(learner._training)
+            self.assertIsNotNone(learner.lgbm, learner.lgbm_error)
+            self.assertIsNotNone(learner.lgbm_metrics)
+            self.assertEqual(learner.lgbm_metrics["validation_markets"], 12)
+            self.assertTrue((Path(root) / "learning_lgbm_v2.txt").is_file())
+            self.assertTrue(0 <= learner.lgbm.predict(
+                [[0.0 for _ in FEATURES]]
+            )[0] <= 1)
 
-    def test_pending_market_metadata_restores_as_non_live(self):
-        learner = OnlineLearner(enabled=True, observation_seconds=10)
-        markets = {
-            "a": Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),
-            "b": Market("b", "event", "condition", "CS2", "map", "Map winner", "B"),
-        }
-        books = {"a": make_book(.60, 0), "b": make_book(.40, 0)}
-        learner.observe("condition", ["a", "b"], markets, books, 0, 5)
-        books = {"a": make_book(.62, 5), "b": make_book(.38, 5)}
-        learner.observe("condition", ["a", "b"], markets, books, 5, 5)
-        books = {"a": make_book(.64, 10), "b": make_book(.36, 10)}
-        learner.observe("condition", ["a", "b"], markets, books, 10, 5)
-        restored = learner.restored_markets()
-        self.assertEqual({x["asset"] for x in restored}, {"a", "b"})
-        self.assertTrue(all(x["live"] is False and x["live_scope"] == "learning_pending" for x in restored))
-
-    def test_demo_or_replay_mode_cannot_train(self):
-        learner = OnlineLearner(enabled=False)
-        learner.pending["market"] = sample("market")
-        self.assertEqual(learner.resolve("market", "a", ["a", "b"], 1)["status"], "disabled")
-        self.assertEqual(learner.samples, 0)
-
-    def test_engine_trains_only_after_confirmed_resolution(self):
-        markets = [
-            Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),
-            Market("b", "event", "condition", "CS2", "map", "Map winner", "B"),
-        ]
-        learner = OnlineLearner(enabled=True, observation_seconds=10, min_samples=1)
-        engine = Engine(markets, Config(stale=5), learner=learner)
-        for t, mid in ((0, .60), (5, .62), (10, .65)):
-            engine.update("a", make_book(mid, t), t)
-            engine.update("b", make_book(1 - mid, t), t)
-        self.assertEqual(learner.samples, 0)
-        self.assertIn("condition", learner.pending)
-        engine.resolve("condition", "a", 11)
-        self.assertEqual(learner.samples, 1)
-        self.assertEqual(engine.report()["learning"]["training_samples"], 1)
-        self.assertEqual(engine.report()["learning"]["mode"], "shadow_only")
+    def test_report_exposes_adaptive_ensemble_and_drift(self):
+        report = OnlineLearner(enabled=True).report()
+        self.assertEqual(report["model"], "hybrid_lgbm_arf_hat_v2")
+        self.assertIn("lightgbm", report)
+        self.assertIn("drift", report)
+        self.assertEqual(report["decision_policy"], "shadow_only_no_orders")
 
 
 if __name__ == "__main__":

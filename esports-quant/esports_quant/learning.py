@@ -258,6 +258,8 @@ class OnlineLearner:
         self.last_update = None
         self.load_error = None
         self._model_lock = threading.RLock()
+        self._state_lock = threading.Lock()
+        self._history_lock = threading.RLock()
         self._train_lock = threading.Lock()
         self._training = False
         self._training_thread = None
@@ -329,7 +331,8 @@ class OnlineLearner:
                 self._validate_pending(record)
                 self.pending[record["market"]] = record
             self.last_update = state.get("last_update")
-            self.drift_cooldown = int(state.get("drift_cooldown", 0))
+            self.drift_cooldown = max(0, int(state.get("drift_cooldown", 0)))
+            self.lgbm_metrics = state.get("lgbm_metrics")
         except (OSError, ValueError, TypeError, KeyError) as exc:
             self.load_error = str(exc)
             self.pending = {}
@@ -345,6 +348,11 @@ class OnlineLearner:
                     record = json.loads(line)
                     self._validate_history_record(record)
                     self.history.append(record)
+            for record in self.history:
+                if record["market"] not in self._seen:
+                    self._seen.add(record["market"])
+                    self.seen_markets.append(record["market"])
+            self.seen_markets = self.seen_markets[-10000:]
             if not self.samples:
                 self.samples = len(self.history)
                 self.training_snapshots = sum(len(x["snapshots"]) for x in self.history)
@@ -424,6 +432,10 @@ class OnlineLearner:
     def _save_state(self, force=False):
         if not self.state_path:
             return
+        with self._state_lock:
+            self._save_state_locked(force)
+
+    def _save_state_locked(self, force=False):
         now = time.monotonic()
         if not force and now - self._last_save < 10.:
             return
@@ -449,6 +461,7 @@ class OnlineLearner:
             "drift_events": self.drift_events,
             "drift_cooldown": self.drift_cooldown,
             "last_trained_markets": self.last_trained_markets,
+            "lgbm_metrics": self.lgbm_metrics,
             "last_update": self.last_update,
             "seen_markets": self.seen_markets[-10000:],
             "pending_markets": list(self.pending.values())[-self.max_pending:],
@@ -481,25 +494,26 @@ class OnlineLearner:
         self._markets_since_river_save = 0
 
     def _append_history(self, record):
-        self.history.append(record)
-        if not self.history_path:
-            return
-        self.history_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.history_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        try:
-            if self.history_path.stat().st_size > HISTORY_COMPACT_BYTES:
-                tmp = self.history_path.with_suffix(".tmp")
-                with tmp.open("w", encoding="utf-8") as handle:
-                    for item in self.history:
-                        handle.write(json.dumps(item, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                os.replace(tmp, self.history_path)
-        except OSError:
-            pass
+        with self._history_lock:
+            self.history.append(record)
+            if not self.history_path:
+                return
+            self.history_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.history_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                if self.history_path.stat().st_size > HISTORY_COMPACT_BYTES:
+                    tmp = self.history_path.with_suffix(".tmp")
+                    with tmp.open("w", encoding="utf-8") as handle:
+                        for item in self.history:
+                            handle.write(json.dumps(item, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                    os.replace(tmp, self.history_path)
+            except OSError:
+                pass
 
     @staticmethod
     def _age_bucket(age):
@@ -776,14 +790,9 @@ class OnlineLearner:
                 record["snapshots"][matching[slot]] = candidate
         record["last_sample_at"] = float(t)
         if len(self.pending) > self.max_pending:
-            oldest = min(
-                (k for k, value in self.pending.items() if not value["snapshots"]),
-                key=lambda k: self.pending[k]["first_seen"],
-                default=None,
-            )
-            if oldest is None:
-                oldest = min(self.pending, key=lambda k: self.pending[k]["first_seen"])
-            if oldest != market:
+            candidates = [k for k in self.pending if k != market]
+            if candidates:
+                oldest = min(candidates, key=lambda k: self.pending[k]["first_seen"])
                 self.pending.pop(oldest, None)
                 self.dropped_pending += 1
         self._save_state()
@@ -852,15 +861,20 @@ class OnlineLearner:
         weights = {name: math.exp(scores[name] - maximum) for name in available}
         total = sum(weights.values())
         self.expert_weights = {name: weights.get(name, 0.) / total for name in EXPERTS}
+        if self.expert_weights["market"] < .20:
+            self.expert_weights["market"] = .20
+            norm = sum(self.expert_weights.values())
+            self.expert_weights = {k: v / norm for k, v in self.expert_weights.items()}
 
     def _train_river(self, snapshots, label):
         weight = 1. / max(1, len(snapshots))
-        for snapshot in snapshots:
-            features = snapshot["features"]
-            target = bool(label)
-            self.arf.learn_one(features, target, w=weight)
-            self.hat.learn_one(features, target, w=weight)
-            self.gnb.learn_one(features, target, w=weight)
+        with self._model_lock:
+            for snapshot in snapshots:
+                features = snapshot["features"]
+                target = bool(label)
+                self.arf.learn_one(features, target, w=weight)
+                self.hat.learn_one(features, target, w=weight)
+                self.gnb.learn_one(features, target, w=weight)
 
     def resolve(self, market, winner, assets, t):
         if not self.enabled:
@@ -986,11 +1000,25 @@ class OnlineLearner:
 
     def _train_lgbm_worker(self):
         try:
-            records = list(self.history)
+            sample_count_at_start = self.samples
+            with self._history_lock:
+                records = list(self.history)
             if len(records) < self.min_lgbm_markets:
                 return
-            split = max(1, min(len(records) - 1, int(len(records) * .8)))
-            train_records, valid_records = records[:split], records[split:]
+            # Keep all markets from the same event in one chronological fold.
+            event_groups = {}
+            for record in records:
+                event_groups.setdefault(record["event"], []).append(record)
+            ordered_events = sorted(
+                event_groups,
+                key=lambda event: max(x["resolved_at"] for x in event_groups[event]),
+            )
+            if len(ordered_events) < 2:
+                return
+            split = max(1, min(len(ordered_events) - 1, int(len(ordered_events) * .8)))
+            train_events, valid_events = set(ordered_events[:split]), set(ordered_events[split:])
+            train_records = [x for x in records if x["event"] in train_events]
+            valid_records = [x for x in records if x["event"] in valid_events]
             x_train, y_train, w_train, _ = self._flatten(train_records)
             x_valid, y_valid, w_valid, _ = self._flatten(valid_records)
             if (len(x_train) < 100 or len(x_valid) < 20 or
@@ -1069,7 +1097,7 @@ class OnlineLearner:
                 "beats_market_brier": model_brier < market_brier,
             }
             self.lgbm_error = None
-            self.last_trained_markets = self.samples
+            self.last_trained_markets = sample_count_at_start
             self._save_state(force=True)
         except Exception as exc:
             self.lgbm_error = f"{type(exc).__name__}: {exc}"

@@ -186,15 +186,20 @@ class OnlineLearner:
             return rows[0]
 
         old5, old15 = at_or_before(5.), at_or_before(15.)
+        window_start = max(rows[0]["t"], t - 15.)
         changes = [b["mid_a"] - a["mid_a"] for a, b in zip(rows, rows[1:])
-                   if b["t"] >= t - 15.]
-        volatility = math.sqrt(sum(x * x for x in changes) / max(1, len(changes)))
+                   if b["t"] >= window_start]
+        window_span = max(1e-9, t - window_start)
+        # Realized movement is normalized by elapsed time, not message count.
+        volatility = math.sqrt(sum(x * x for x in changes) * 15. / window_span)
         total_depth = current["depth_a"] + current["depth_b"]
         depth_imbalance = ((current["depth_a"] - current["depth_b"]) / total_depth
                            if total_depth > 0 else 0.)
         return {
-            "momentum_5": _clip((current["mid_a"] - old5["mid_a"]) * 20., -2., 2.),
-            "momentum_15": _clip((current["mid_a"] - old15["mid_a"]) * 10., -2., 2.),
+            "momentum_5": _clip((current["mid_a"] - old5["mid_a"]) * 5. /
+                                 max(1e-9, t - old5["t"]) * 20., -2., 2.),
+            "momentum_15": _clip((current["mid_a"] - old15["mid_a"]) * 15. /
+                                  max(1e-9, t - old15["t"]) * 10., -2., 2.),
             "volatility_15": _clip(volatility * 20., 0., 2.),
             "imbalance_a": _clip(current["imb_a"], -1., 1.),
             "imbalance_b": _clip(current["imb_b"], -1., 1.),
@@ -211,7 +216,7 @@ class OnlineLearner:
         asset_a, asset_b = assets
         book_a, book_b = books.get(asset_a), books.get(asset_b)
         if (not book_a or not book_b or not book_a.fresh(t, stale) or
-                not book_b.fresh(t, stale) or abs(book_a.t - book_b.t) > 1.):
+                not book_b.fresh(t, stale) or abs(book_a.t - book_b.t) > stale):
             return None
         mid_a, mid_b = book_a.mid(), book_b.mid()
         if mid_a is None or mid_b is None:

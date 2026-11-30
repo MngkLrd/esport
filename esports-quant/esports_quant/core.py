@@ -440,7 +440,7 @@ class Engine:
                 groups.setdefault(m.market,[]).append(m)
         pairs={k:v for k,v in groups.items() if len(v)==2 and len({m.asset for m in v})==2}
         pinned={self.markets[a].market for p in self.portfolios for a in (*p.pos,*p.pending)}
-        if self.learner is not None: pinned.update(self.learner.pending)
+        if self.learner is not None: pinned.update(k for k in self.learner.pending if k in self.market_assets)
         selected={}; eligible=set()
         for k in sorted(pinned):
             for a in self.market_assets[k]: selected[a]=self.markets[a]

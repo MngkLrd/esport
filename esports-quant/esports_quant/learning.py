@@ -1039,7 +1039,8 @@ class OnlineLearner:
             "model_status": self.status,
         }
 
-    def _flatten_market_rows(self, records):
+    @staticmethod
+    def _flatten_market_rows(records):
         matrix, labels = [], []
         for record in records:
             snapshots = sorted(record["snapshots"], key=lambda item: item["t"])

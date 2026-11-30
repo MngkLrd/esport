@@ -529,10 +529,10 @@ class Engine:
         if prev is None or strength>prev[3]:
             self.rank_candidates[k]=(t,name,size_score,strength)
         if self.rank_deadline is None: self.rank_deadline=t+self.cfg.rank_window
-    def priority(self,p,a,b,size_score,strength):
+    def priority(self,p,a,b,size_score,strength,signal=None):
         # Heuristic quality index, not an expected return or calibrated probability.
         c=self.cfg; m=self.markets[a]
-        target=min(p.position_budget(size_score,name,m.market),c.bank*c.max_event,c.bank*c.max_exposure)
+        target=min(p.position_budget(size_score,signal,m.market),c.bank*c.max_event,c.bank*c.max_exposure)
         if target<=EPS or not b.asks or not b.bids: return None
         q,cost,_=p.quote(a,b,'buy',budget=target,limit=min(.999,min(b.asks)+.01))
         if q<=EPS or cost<c.min_position or q+EPS<m.min_size: return None
@@ -553,7 +553,7 @@ class Engine:
                 not b or not b.fresh(t,c.stale) or t-observed>min(c.stale,max(1.,2*c.rank_window)) or
                 observed<=p.last_market_close.get(self.markets[a].market,-math.inf) or p.halted):
                 self.rank_stats['expired']+=1; continue
-            priority=self.priority(p,a,b,size_score,strength)
+            priority=self.priority(p,a,b,size_score,strength,name)
             if priority is None:
                 self.rank_stats['unrankable']+=1; continue
             ranked.append((priority,pn,a,name,size_score,strength))

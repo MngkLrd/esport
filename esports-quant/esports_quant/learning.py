@@ -232,8 +232,12 @@ class OnlineLearner:
             "imb_b": (bid_b - ask_b) / (bid_b + ask_b) if bid_b + ask_b else 0.,
             "depth_a": bid_a + ask_a, "depth_b": bid_b + ask_b,
         }
-        first = self.first_seen.setdefault(market, float(t))
         rows = self.history[market]
+        if rows and t - rows[-1]["t"] > stale:
+            # A long interval without paired observations is not continuous evidence.
+            rows.clear()
+            self.first_seen[market] = float(t)
+        first = self.first_seen.setdefault(market, float(t))
         if rows and t < rows[-1]["t"]:
             return None
         if rows and t == rows[-1]["t"]:

@@ -41,6 +41,21 @@ class OnlineLearnerTests(unittest.TestCase):
         self.assertEqual(len(learner.pending), 1)
         self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 10, 5))
 
+    def test_long_unobserved_interval_restarts_the_window(self):
+        learner = OnlineLearner(enabled=True, observation_seconds=10)
+        markets = {
+            "a": Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),
+            "b": Market("b", "event", "condition", "CS2", "map", "Map winner", "B"),
+        }
+        books = {"a": make_book(.60, 0), "b": make_book(.40, 0)}
+        learner.observe("condition", ["a", "b"], markets, books, 0, 5)
+        books = {"a": make_book(.62, 20), "b": make_book(.38, 20)}
+        self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 20, 5))
+        books = {"a": make_book(.64, 25), "b": make_book(.36, 25)}
+        self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 25, 5))
+        books = {"a": make_book(.66, 30), "b": make_book(.34, 30)}
+        self.assertIsNotNone(learner.observe("condition", ["a", "b"], markets, books, 30, 5))
+
     def test_gap_resets_uncommitted_price_path(self):
         learner = OnlineLearner(enabled=True, observation_seconds=10)
         markets = {

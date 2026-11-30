@@ -19,6 +19,24 @@ class ExecutionModel(unittest.TestCase):
         self.assertEqual(self.p.entry_filters['execution_guard'],1)
         self.assertEqual(self.p.rejects,1)
 
+    def test_take_profit_is_capped_by_available_binary_upside(self):
+        p=self.p
+        p.pos['a']=__import__('esports_quant.core',fromlist=['Position']).Position('a',10,9.5,0,'manual')
+        p.position_pnl['a']=0.
+        self.e.update('a',Book({.98:100},{.99:100},1,1,True),1)
+        self.assertNotIn('a',p.pending)
+        self.e.update('a',Book({.995:100},{.999:100},2,2,True),2)
+        self.assertEqual(p.pending['a'].side,'sell')
+        self.assertEqual(p.pending['a'].reason,'take')
+
+    def test_entry_with_no_positive_binary_upside_is_rejected(self):
+        market=Market('a','e','m','CS2','map','Demo','A',min_size=1)
+        e=Engine([market],Config(bank=100,stake=10,delay=3,depth_haircut=1,max_event=.2,cooldown=0))
+        p=e.portfolios[0]
+        p.enter('a',Book({.998:100},{.999:100},1,1,True),1,'test')
+        self.assertNotIn('a',p.pending)
+        self.assertEqual(p.entry_filters['no_upside'],1)
+
     def test_submitted_buy_can_partially_fill_below_order_minimum(self):
         self.p.enter('a',self.book(1),1,'test'); self.e.update('a',self.book(4,depth=2),4)
         self.assertAlmostEqual(self.p.pos['a'].qty,2)

@@ -79,6 +79,7 @@ class Config:
     max_event: float=.05
     loss_limit: float=.10
     take: float=.12
+    take_upside_fraction: float=.8
     stop: float=.15
     hold: float=60
     retry: float=3
@@ -107,7 +108,7 @@ class Config:
             if name in ('sizing_mode','fdm_side','fdm_finish','fdm_model'): continue
             if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):
                 raise ValueError(f'{name}: finite number required')
-        rules=[(self.bank>0 and (self.sizing_mode!='fixed' or 0<self.stake<=self.bank),'bank/stake'),(self.delay>=0 and self.stale>0,'delay/stale'),(0<self.depth_haircut<=1 and 0<self.max_event<=self.max_exposure<=1,'exposure/depth'),(0<self.loss_limit<1 and 0<self.stop<=1 and self.take>0,'loss/stop/take'),(self.retry>0 and self.hold>0 and self.cooldown>=0 and self.lookback>0,'timing'),(0<self.min_signal<1 and 0<self.max_spread<1 and 0<=self.slippage<1,'price settings'),(self.entry_ttl>=self.delay and 0<self.min_position<=(self.stake if self.sizing_mode=='fixed' else self.stake_min if self.sizing_mode=='score' else self.bank*self.stake_percent/100),'entry TTL/minimum')]
+        rules=[(self.bank>0 and (self.sizing_mode!='fixed' or 0<self.stake<=self.bank),'bank/stake'),(self.delay>=0 and self.stale>0,'delay/stale'),(0<self.depth_haircut<=1 and 0<self.max_event<=self.max_exposure<=1,'exposure/depth'),(0<self.loss_limit<1 and 0<self.stop<=1 and self.take>0 and 0<self.take_upside_fraction<=1,'loss/stop/take/upside'),(self.retry>0 and self.hold>0 and self.cooldown>=0 and self.lookback>0,'timing'),(0<self.min_signal<1 and 0<self.max_spread<1 and 0<=self.slippage<1,'price settings'),(self.entry_ttl>=self.delay and 0<self.min_position<=(self.stake if self.sizing_mode=='fixed' else self.stake_min if self.sizing_mode=='score' else self.bank*self.stake_percent/100),'entry TTL/minimum')]
         rules.append((0<=self.replenishment<=1,"replenishment")); rules.append((self.fdm_model in ('legacy',*PROFILES),'FDM model'))
         rules.extend([(self.sizing_mode in ('fixed','score','percent'),'sizing mode'),(self.sizing_mode!='score' or 0<self.stake_min<=self.stake_max<=self.bank,'size range'),(self.sizing_mode!='percent' or 0<self.stake_percent<=100,'size percent'),(self.fdm_side in ('both','favorite','underdog'),'FDM side'),(self.fdm_finish in ('continuous','first','net'),'FDM finish'),(type(self.fdm_attempts) is int and 0<=self.fdm_attempts<=1000,'FDM attempts'),(0<self.entry_cost_guard<=1,'entry cost guard')])
         rules.append((0<=self.rank_window<=min(2,self.stale) and 0<=self.rank_reserve<1 and 0<=self.rank_high<=1,'ranking settings'))
@@ -277,6 +278,10 @@ class Portfolio:
         if q<=EPS or q+EPS<m.min_size or cost<c.min_position: self.entry_filters['entry_depth_or_minimum']+=1; return
         exitq,exitvalue,_=self.quote(a,b,'sell',qty=q)
         if exitq+EPS<q: self.entry_filters['exit_depth']+=1; return
+        # A binary share cannot pay more than $1 at resolution. Reject entries
+        # whose all-in cost already exceeds the maximum net payout.
+        max_upside=q*(1-c.slippage)/cost-1 if cost>0 else -1
+        if max_upside<=0: self.entry_filters['no_upside']+=1; return
         # Reject entries whose immediate liquidation cost consumes the stop allowance.
         # Include the submitted limit as a worse-price sensitivity case.
         worst_unit=limit+fee(1,limit,m.fee_rate)+c.slippage
@@ -316,13 +321,14 @@ class Portfolio:
                 # If full exit depth is unavailable, preserve the simulated fill and
                 # activate the data guard; a partial book is not a valid friction estimate.
                 friction=None
+                max_upside=q*(1-c.slippage)/cost-1 if cost>0 else -1
                 if exitq+EPS>=q:
                     worst_unit=o.limit+fee(1,o.limit,m.fee_rate)+c.slippage
                     friction=max(1-exitvalue/cost,1-(exitvalue/q)/worst_unit)
-                if spread>c.max_spread or (friction is not None and friction>=c.stop*c.entry_cost_guard):
+                if max_upside<=0 or spread>c.max_spread or (friction is not None and friction>=c.stop*c.entry_cost_guard):
                     self.rejects+=1; self.entry_filters['execution_guard']+=1
                     self.log(t,'entry_execution_rejected',asset=a,spread=spread,friction=friction,
-                             signal=o.reason,score=o.score,strength=o.strength,priority=o.priority)
+                             max_upside=max_upside,signal=o.reason,score=o.score,strength=o.strength,priority=o.priority)
                     self.cool[a]=t+c.cooldown; return
                 q,cost,f=self.fill(a,b,'buy',budget=min(o.budget,self.cash),limit=o.limit)
                 self.cash-=cost; self.fees+=f; self.commission+=f-q*c.slippage; self.slippage_cost+=q*c.slippage; self.turnover_buy+=cost-f; self.entries+=1; self.entry_lat.append(t-o.created); self.entry_lat=self.entry_lat[-10000:] if len(self.entry_lat)>10000 else self.entry_lat
@@ -333,7 +339,8 @@ class Portfolio:
                 self.log(t,'entry_fill',asset=a,qty=q,cost=cost,expenses=f,latency=t-o.created,
                          signal=o.reason,score=o.score,strength=o.strength,priority=o.priority,
                          signal_mid=o.signal_mid,signal_spread=o.signal_spread,fill_mid=b.mid(),
-                         fill_spread=spread,fee_rate=m.fee_rate)
+                         fill_spread=spread,fee_rate=m.fee_rate,
+                         max_upside=q*(1-c.slippage)/cost-1 if cost>0 else -1)
                 if self.halted: self.exit(a,t,'risk_halt_after_fill')
                 elif self.quote(a,b,'sell',qty=q)[0]+EPS<q: self.exit(a,t,'liquidity_loss_after_fill')
                 return
@@ -358,7 +365,12 @@ class Portfolio:
             r=value/p.cost-1 if p.cost else 0
             if self.halted: self.exit(a,t,'risk_halt')
             elif t-p.opened>=c.hold: self.exit(a,t,'timeout')
-            elif q+EPS>=p.qty and r>=c.take: self.exit(a,t,'take')
+            elif q+EPS>=p.qty and r>=min(c.take,max(0.,(p.qty*(1-c.slippage)/p.cost-1)*c.take_upside_fraction)):
+                target=min(c.take,max(0.,(p.qty*(1-c.slippage)/p.cost-1)*c.take_upside_fraction))
+                if target>EPS:
+                    self.log(t,'take_target_reached',asset=a,target=target,net_return=r,
+                             maximum_theoretical_return=p.qty*(1-c.slippage)/p.cost-1)
+                    self.exit(a,t,'take')
             elif q+EPS>=p.qty and r<=-c.stop: self.exit(a,t,'stop')
             elif q+EPS<p.qty: self.exit(a,t,'liquidity_loss')
     def finish_cycle(self,a,p,t):

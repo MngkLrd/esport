@@ -131,6 +131,7 @@ Native Efferd quick-launch card: bank, fixed/ranged/percentage sizing, maximum s
 ## 0.2.10
 - Risk guard now uses executable liquidation value (fees, slippage and available depth), not midpoint. A stale or insufficiently liquid position activates a data guard that blocks new entries; the global loss limit continues to evaluate using last known liquidation marks instead of silently suspending itself.
 - Delayed entries are rechecked against the execution-time spread and, when full exit depth is visible, round-trip friction. Rejected orders are logged.
+- Take-profit is capped at a configurable fraction of the position's theoretical maximum binary payout; entries with non-positive upside even at a $1 settlement are rejected.
 - Compact event logs now retain signal candidate score/strength, rank, spread/depth, fee rate, entry/exit conditions and closed-cycle P&L. Scores remain heuristics, not probabilities; this release does not claim a positive trading edge.
 
 ## 0.2.9

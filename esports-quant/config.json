@@ -9,6 +9,7 @@
   "max_event": 0.05,
   "loss_limit": 0.1,
   "take": 0.12,
+  "take_upside_fraction": 0.8,
   "stop": 0.15,
   "hold": 60,
   "retry": 3,

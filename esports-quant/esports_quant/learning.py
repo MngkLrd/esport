@@ -1062,7 +1062,7 @@ class OnlineLearner:
             if len(x_train) < 40 or len(x_valid) < 10 or len(set(y_train.tolist())) < 2:
                 self.tabpfn_status = "insufficient_history"
                 return
-            probe = TabPFNClassifier.create_default_for_version(ModelVersion.V3_5_FAST)
+            probe = TabPFNClassifier.create_default_for_version(ModelVersion.V3)
             probe.fit(x_train, y_train)
             classes = list(probe.classes_)
             positive_index = classes.index(1)
@@ -1079,7 +1079,7 @@ class OnlineLearner:
                 (np.asarray(market_prices) - np.asarray(market_labels)) ** 2
             ))
             x_all, y_all = self._flatten_market_rows(records)
-            final_model = TabPFNClassifier.create_default_for_version(ModelVersion.V3_5_FAST)
+            final_model = TabPFNClassifier.create_default_for_version(ModelVersion.V3)
             final_model.fit(x_all, y_all)
             if self.tabpfn_path:
                 tmp = self.tabpfn_path.with_suffix(self.tabpfn_path.suffix + ".tmp")
@@ -1099,7 +1099,7 @@ class OnlineLearner:
                 "market_brier": market_brier,
                 "brier_improvement_vs_market": market_brier - model_brier,
                 "beats_market_brier": model_brier < market_brier,
-                "model_version": "TabPFN-3.5-Fast",
+                "model_version": "TabPFN-3",
             }
             self.tabpfn_error = None
             self.tabpfn_status = "ready"
@@ -1307,7 +1307,7 @@ class OnlineLearner:
             "tabpfn": {
                 "enabled": self.tabpfn_enabled,
                 "status": self.tabpfn_status,
-                "model_version": "TabPFN-3.5-Fast",
+                "model_version": "TabPFN-3",
                 "validation": self.tabpfn_metrics,
                 "error": self.tabpfn_error,
                 "inference_interval_seconds": self.tabpfn_inference_interval,

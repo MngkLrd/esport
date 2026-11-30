@@ -209,17 +209,55 @@ class HybridLearnerTests(unittest.TestCase):
             self.assertIsNotNone(learner.lgbm, learner.lgbm_error)
             self.assertIsNotNone(learner.lgbm_metrics)
             self.assertEqual(learner.lgbm_metrics["validation_markets"], 12)
-            self.assertTrue((Path(root) / "learning_lgbm_v2.txt").is_file())
+            self.assertTrue((Path(root) / "learning_lgbm_v3.txt").is_file())
             self.assertTrue(0 <= learner.lgbm.predict(
                 [[0.0 for _ in FEATURES]]
             )[0] <= 1)
 
     def test_report_exposes_adaptive_ensemble_and_drift(self):
         report = OnlineLearner(enabled=True).report()
-        self.assertEqual(report["model"], "hybrid_lgbm_arf_hat_v2")
+        self.assertEqual(report["model"], "hybrid_foundation_streaming_v3")
         self.assertIn("lightgbm", report)
         self.assertIn("drift", report)
+        self.assertFalse(report["tabpfn"]["enabled"])
+        self.assertEqual(report["tabpfn"]["status"], "disabled")
         self.assertEqual(report["decision_policy"], "shadow_only_no_orders")
+
+    def test_tabpfn_inference_is_throttled_per_market(self):
+        class FakeTabPFN:
+            classes_ = [0, 1]
+            def __init__(self):
+                self.calls = 0
+            def predict_proba(self, matrix):
+                self.calls += 1
+                return [[.2, .8]]
+
+        learner = OnlineLearner(enabled=True)
+        fake = FakeTabPFN()
+        learner.tabpfn_model = fake
+        record = {}
+        features = {name: 0. for name in FEATURES}
+        first = learner._predict_experts(features, .6, 10., record)
+        second = learner._predict_experts(features, .6, 12., record)
+        third = learner._predict_experts(features, .6, 16., record)
+        self.assertEqual(first["tabpfn"], .8)
+        self.assertEqual(second["tabpfn"], .8)
+        self.assertEqual(third["tabpfn"], .8)
+        self.assertEqual(fake.calls, 2)
+
+    def test_tabpfn_market_training_rows_are_balanced_early_and_late(self):
+        records = []
+        for index in range(5):
+            label = index % 2
+            records.append({
+                "market": f"m-{index}", "event": f"e-{index}", "game": "CS2",
+                "kind": "map", "resolved_at": float(index), "label": label,
+                "snapshots": [synthetic_snapshot(label, index * 2),
+                              synthetic_snapshot(label, index * 2 + 1)],
+            })
+        matrix, labels = OnlineLearner._flatten_market_rows(records)
+        self.assertEqual(matrix.shape, (10, len(FEATURES)))
+        self.assertEqual(labels.tolist(), [0, 0, 1, 1, 0, 0, 1, 1, 0, 0])
 
 
 if __name__ == "__main__":

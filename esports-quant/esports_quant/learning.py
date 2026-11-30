@@ -5,6 +5,7 @@ only from confirmed live market_resolved messages. Demo/replay must stay disable
 This model is shadow-only: it does not place or size orders.
 """
 from collections import defaultdict, deque
+from dataclasses import asdict
 from pathlib import Path
 import json, math, os, time
 
@@ -245,6 +246,8 @@ class OnlineLearner:
             "kind": meta.kind, "asset_a": asset_a, "asset_b": asset_b,
             "base_mid": float(mid_a), "features": features,
             "observed_at": float(t),
+            "market_a_meta": asdict(markets[asset_a]),
+            "market_b_meta": asdict(markets[asset_b]),
             # Freeze prediction now. Later model updates must not rewrite this forecast.
             "prediction": self.predict(mid_a, features),
         }
@@ -264,6 +267,19 @@ class OnlineLearner:
             "model_probability": round(sample["prediction"], 6),
             "ready": self.ready, "training_samples": self.samples,
         }
+
+    def restored_markets(self):
+        """Metadata needed to keep pending result labels subscribed after restart."""
+        restored = {}
+        for sample in self.pending.values():
+            for key in ("market_a_meta", "market_b_meta"):
+                meta = sample.get(key)
+                if isinstance(meta, dict) and isinstance(meta.get("asset"), str):
+                    row = dict(meta)
+                    row["live"] = False
+                    row["live_scope"] = "learning_pending"
+                    restored[row["asset"]] = row
+        return [restored[key] for key in sorted(restored)]
 
     def gap(self):
         """Do not combine price paths across a disconnected feed interval."""

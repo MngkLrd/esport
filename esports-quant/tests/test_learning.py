@@ -100,6 +100,20 @@ class OnlineLearnerTests(unittest.TestCase):
             self.assertEqual(second.samples, 1)
             self.assertTrue(json.loads(path.read_text())["weights"])
 
+    def test_pending_market_metadata_restores_as_non_live(self):
+        learner = OnlineLearner(enabled=True, observation_seconds=10)
+        markets = {
+            "a": Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),
+            "b": Market("b", "event", "condition", "CS2", "map", "Map winner", "B"),
+        }
+        books = {"a": make_book(.60, 0), "b": make_book(.40, 0)}
+        learner.observe("condition", ["a", "b"], markets, books, 0, 5)
+        books = {"a": make_book(.62, 10), "b": make_book(.38, 10)}
+        learner.observe("condition", ["a", "b"], markets, books, 10, 5)
+        restored = learner.restored_markets()
+        self.assertEqual({x["asset"] for x in restored}, {"a", "b"})
+        self.assertTrue(all(x["live"] is False and x["live_scope"] == "learning_pending" for x in restored))
+
     def test_demo_or_replay_mode_cannot_train(self):
         learner = OnlineLearner(enabled=False)
         learner.pending["market"] = sample("market")

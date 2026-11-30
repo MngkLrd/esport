@@ -66,6 +66,11 @@ def main():
     opts={'portfolio_mode':meta.get('portfolio_mode','compare'),'policy':meta.get('policy')} if args.mode=='replay' else {}
     tracking=args.tracking or ('compact' if args.mode=='live' else 'full')
     learner=OnlineLearner(pathlib.Path(args.out)/'learning_model.json',enabled=(args.mode=='live'))
+    if args.mode=='live':
+        known_assets={m.asset for m in ms}
+        for market_meta in learner.restored_markets():
+            if market_meta['asset'] not in known_assets:
+                ms.append(Market(**market_meta)); known_assets.add(market_meta['asset'])
     e=Engine(ms,cfg,learner=learner,**opts); tracker=Tracker(path,tracking,{'type':'meta','markets':[asdict(m) for m in ms],'config':asdict(cfg),'source':args.mode,'portfolio_mode':e.portfolio_mode,'policy':e.policy,'learning':learner.report()})
     e.emit=tracker.event
     for p in e.portfolios: p.emit=tracker.event

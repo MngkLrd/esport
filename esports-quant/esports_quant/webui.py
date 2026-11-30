@@ -5,7 +5,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, unquote
 import mimetypes
-from .core import Config, Engine, validate_policy
+from .core import Config, Engine, Market, validate_policy
 from .feed import discover, stream, GAMES
 from .__main__ import demo, run_record
 from .tracking import Tracker, MODES, atomic_report
@@ -90,11 +90,16 @@ class Dashboard:
                     initial_error=str(exc); ms=[]
             ms=[m for m in ms if m.game in games and m.kind in kinds]
             if stop.is_set(): return
+            learner=OnlineLearner(self.root/'learning_model.json',enabled=(mode=='live'))
+            if mode=='live':
+                known_assets={m.asset for m in ms}
+                for meta in learner.restored_markets():
+                    if meta['asset'] not in known_assets:
+                        ms.append(Market(**meta)); known_assets.add(meta['asset'])
             if not ms and (mode=='demo' or policy['events'] is not None): raise RuntimeError('Нет подходящих активных рынков. Измените фильтры или повторите позже.')
             known={m.event for m in ms}; missing=set(policy['events'] or [])-known
             policy=validate_policy({'strategy':policy['strategy'],'events':None if policy['events'] is None else list(set(policy['events'])&known),'overrides':{k:v for k,v in policy['overrides'].items() if k in known}},known)
             if policy['events']==[]: raise RuntimeError('Выбранные события больше не доступны. Обновите список.')
-            learner=OnlineLearner(self.root/'learning_model.json',enabled=(mode=='live'))
             tracker=Tracker(path,tracking,{'type':'meta','markets':[asdict(m) for m in ms],'config':asdict(cfg),'source':mode,'portfolio_mode':portfolio_mode,'policy':policy,'learning':learner.report()})
             def emit(x):
                 tracker.event(x)

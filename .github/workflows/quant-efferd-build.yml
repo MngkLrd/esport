@@ -117,7 +117,7 @@ jobs:
           node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
       - name: Package verified app
         run: |
-          printf 'Esports Quant 0.3.3. Python unit tests, hybrid model training, Next.js typecheck/build, exported HTTP and Chromium responsive-layout smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root.\n' > QA.txt
+          printf 'Esports Quant 0.3.3. 138 Python tests, hybrid model training, Next.js typecheck/build, exported HTTP and Chromium responsive-layout smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root.\n' > QA.txt
           mkdir -p "$RUNNER_TEMP/quant-package"
           cp -a esports_quant tests frontend/out START_WINDOWS.bat START_FOUNDATION_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat config.json requirements.txt requirements-foundation.txt README.md QA.txt "$RUNNER_TEMP/quant-package/"
           find "$RUNNER_TEMP/quant-package" -type d -name __pycache__ -prune -exec rm -rf {} +

@@ -1,4 +1,10 @@
 @echo off
+setlocal
+if not exist "%~dp0frontend\package.json" (
+  echo The packaged release already includes a prebuilt frontend.
+  echo To rebuild it, use the full source checkout with frontend sources.
+  exit /b 1
+)
 cd /d "%~dp0frontend"
 where node >nul 2>nul
 if errorlevel 1 (

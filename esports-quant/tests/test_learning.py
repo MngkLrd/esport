@@ -100,6 +100,18 @@ class OnlineLearnerTests(unittest.TestCase):
             self.assertEqual(second.samples, 1)
             self.assertTrue(json.loads(path.read_text())["weights"])
 
+    def test_pending_learning_market_is_pinned_in_catalog(self):
+        markets = [
+            Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),
+            Market("b", "event", "condition", "CS2", "map", "Map winner", "B"),
+        ]
+        learner = OnlineLearner(enabled=True)
+        learner.pending["condition"] = sample("condition")
+        engine = Engine(markets, Config(), learner=learner)
+        plan = engine.catalog_plan([], 2, 1)
+        self.assertEqual({m["asset"] for m in plan["markets"]}, {"a", "b"})
+        self.assertEqual(plan["eligible"], [])
+
     def test_pending_market_metadata_restores_as_non_live(self):
         learner = OnlineLearner(enabled=True, observation_seconds=10)
         markets = {

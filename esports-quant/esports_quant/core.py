@@ -470,6 +470,7 @@ class Engine:
                     p.pending.pop(a); p.uncertain_entries+=1; p.log(t,'entry_unobserved_catalog',asset=a)
         for a in removed:
             self.books.pop(a,None)
+            if self.learner is not None: self.learner.forget_market(self.markets[a].market)
             for p in self.portfolios:
                 p.last_depth.pop(a,None); p.last_mid.pop(a,None); p.last_exit_unit.pop(a,None)
                 if not p.depth_used.get(a):

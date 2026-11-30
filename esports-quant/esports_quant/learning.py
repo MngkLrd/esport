@@ -265,6 +265,7 @@ class OnlineLearner:
             "asset_a": asset_a, "observed_at": float(t),
             "market_probability": round(mid_a, 6),
             "model_probability": round(sample["prediction"], 6),
+            "features": dict(features),
             "ready": self.ready, "training_samples": self.samples,
         }
 
@@ -281,6 +282,11 @@ class OnlineLearner:
                     restored[row["asset"]] = row
         return [restored[key] for key in sorted(restored)]
 
+    def forget_market(self, market):
+        """Discard only an unlabelled observation path; keep captured samples."""
+        self.first_seen.pop(market, None)
+        self.history.pop(market, None)
+
     def gap(self):
         """Do not combine price paths across a disconnected feed interval."""
         self.first_seen.clear()
@@ -291,6 +297,7 @@ class OnlineLearner:
             return {"status": "disabled"}
         if market in self._seen:
             self.duplicate_resolutions += 1
+            self._save()
             return {"status": "duplicate", "market": market, "training_samples": self.samples}
         sample = self.pending.pop(market, None)
         if sample is None:

@@ -1,6 +1,6 @@
 # Esports Quant 0.2.10 — native Efferd source integration (not built)
 
-**This ZIP contains the original template source and private derivative. Do not publish it in a public GitHub repository.** The original template license was not included in the supplied archive; check your license before sharing. Version 0.2.10 updates risk controls and execution diagnostics. This remains a paper-only price-action research engine, not a calibrated sports outcome model.
+**This package includes a derivative of the purchased Efferd template.** The original template license was not included in the supplied archive; use and redistribution remain subject to the license purchased by the user. Version 0.2.10 updates risk controls, execution diagnostics and achievable take-profit logic. This remains a paper-only price-action research engine, not a calibrated sports outcome model.
 
 ## Windows
 - Existing Python 3.12 and requirements remain necessary.
@@ -15,12 +15,13 @@ Original Efferd Next.js/shadcn/Radix/Recharts app shell, area, pie, stacked bars
 The Python web server serves static export assets at /_next/ and old controls at /legacy. There is no separate API server, proxy, CORS or public binding. Local access checks retained.
 
 ## GitHub build
-The branch esports-quant-efferd-ui was created in MngkLrd/esport. Repository was public when checked; no paid code uploaded. A private-repository-only GitHub Actions workflow is included at .github/workflows/efferd-build.yml. Place these source files in a private repository only if the purchased license permits it; then run the workflow. Do not make a public repo private automatically without owner approval. The workflow installs dependencies, tests the Python backend, runs typecheck, builds the static frontend and uploads a runtime ZIP. It has not been run yet.
+The branch esports-quant-efferd-ui is built by .github/workflows/quant-efferd-build.yml. The Esports-Quant-0.2.10 artifact contains the runtime package files directly at the ZIP root, including START_WINDOWS.bat; extract it once and launch from that folder. Browser screenshots are uploaded separately as Esports-Quant-visual-QA-0.2.10.
 
 ## Validation and limitations
-- 112 Python tests passed, including HTTP delivery of a mock static build, embedded route and traversal rejection.
-- Seven core, strategy, market feed, replay and tracking modules are byte-identical to 0.2.6.
-- TypeScript syntax checked using transpileModule; full dependency-aware typecheck, Next.js build and browser rendering not verified. npm ping failed EAI_AGAIN in the assistant environment. This is a source ZIP, not a finished frontend build.
+- 117 Python tests passed, including independent math/accounting checks, stale-position risk guards, delayed execution checks and binary-upside take-profit tests.
+- Next.js dependency-aware typecheck and production static build passed.
+- Local HTTP smoke test and Chromium browser checks passed at 1728×900, 1366×768, 1024×768 and 390×844 in all three themes.
+- The downloadable runtime artifact includes START_WINDOWS.bat at its root and is ready to extract and run.
 
 ---
 

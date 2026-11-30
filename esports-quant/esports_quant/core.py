@@ -99,8 +99,9 @@ class Config:
     stake_max: float=10
     stake_percent: float=1
     fdm_side: str='both'
-    fdm_finish: str='continuous'
-    fdm_attempts: int=0
+    fdm_finish: str='first'
+    fdm_attempts: int=3
+    fdm_attempt_decay: float=.8
     entry_cost_guard: float=.8
     fdm_model: str='legacy'
     # Zero preserves legacy replay behavior. Shipped UI/config enables ranking.
@@ -114,10 +115,19 @@ class Config:
                 raise ValueError(f'{name}: finite number required')
         rules=[(self.bank>0 and (self.sizing_mode!='fixed' or 0<self.stake<=self.bank),'bank/stake'),(self.delay>=0 and self.stale>0,'delay/stale'),(0<self.depth_haircut<=1 and 0<self.max_event<=self.max_exposure<=1,'exposure/depth'),(0<self.loss_limit<1 and 0<self.stop<=1 and self.take>0 and 0<self.take_upside_fraction<=1,'loss/stop/take/upside'),(self.retry>0 and self.hold>0 and self.cooldown>=0 and self.lookback>0,'timing'),(0<self.min_signal<1 and 0<self.max_spread<1 and 0<=self.slippage<1,'price settings'),(self.entry_ttl>=self.delay and 0<self.min_position<=(self.stake if self.sizing_mode=='fixed' else self.stake_min if self.sizing_mode=='score' else self.bank*self.stake_percent/100),'entry TTL/minimum')]
         rules.append((0<=self.replenishment<=1,"replenishment")); rules.append((self.fdm_model in ('legacy',*PROFILES),'FDM model'))
-        rules.extend([(self.sizing_mode in ('fixed','score','percent'),'sizing mode'),(self.sizing_mode!='score' or 0<self.stake_min<=self.stake_max<=self.bank,'size range'),(self.sizing_mode!='percent' or 0<self.stake_percent<=100,'size percent'),(self.fdm_side in ('both','favorite','underdog'),'FDM side'),(self.fdm_finish in ('continuous','first','net'),'FDM finish'),(type(self.fdm_attempts) is int and 0<=self.fdm_attempts<=1000,'FDM attempts'),(0<self.entry_cost_guard<=1,'entry cost guard')])
+        rules.extend([(self.sizing_mode in ('fixed','score','percent'),'sizing mode'),(self.sizing_mode!='score' or 0<self.stake_min<=self.stake_max<=self.bank,'size range'),(self.sizing_mode!='percent' or 0<self.stake_percent<=100,'size percent'),(self.fdm_side in ('both','favorite','underdog'),'FDM side'),(self.fdm_finish in ('continuous','first','net'),'FDM finish'),(type(self.fdm_attempts) is int and 0<=self.fdm_attempts<=3,'FDM attempts'),(0<self.fdm_attempt_decay<=1,'FDM attempt decay'),(0<self.entry_cost_guard<=1,'entry cost guard')])
         rules.append((0<=self.rank_window<=min(2,self.stale) and 0<=self.rank_reserve<1 and 0<=self.rank_high<=1,'ranking settings'))
         for valid,name in rules:
             if not valid: raise ValueError(f'Invalid config: {name}')
+    @classmethod
+    def from_record(cls, values):
+        """Load a saved config while preserving pre-0.3.3 FDM replay semantics."""
+        if not isinstance(values,dict): raise ValueError('Saved config must be an object')
+        data=dict(values)
+        data.setdefault('fdm_attempts',0)
+        data.setdefault('fdm_finish','continuous')
+        data.setdefault('fdm_attempt_decay',1.0)
+        return cls(**data)
 
 def walk(book,side,rate,cfg,*,budget=0,qty=0,limit=None,consume=None):
     """Haircut visible depth. Slippage is an additional cash penalty, not a fictional fill price."""
@@ -261,11 +271,15 @@ class Portfolio:
             self.halted=True
             self.log(t,'risk_halt',equity=self.risk_equity,midpoint_equity=self.mark,data_guard=self.data_guard)
             # Submitted orders remain outstanding in this delayed FAK model.
-    def position_budget(self,score):
+    def position_budget(self,score,signal=None,market=None):
         c=self.c
-        if c.sizing_mode=='percent': return c.bank*c.stake_percent/100
-        if c.sizing_mode=='score': return c.stake_min+(c.stake_max-c.stake_min)*max(0,min(1,score))
-        return c.stake
+        if c.sizing_mode=='percent': base=c.bank*c.stake_percent/100
+        elif c.sizing_mode=='score': base=c.stake_min+(c.stake_max-c.stake_min)*max(0,min(1,score))
+        else: base=c.stake
+        # FDM de-risks each subsequent filled attempt; it never increases stake after a loss.
+        if signal=='fdm' and market is not None:
+            base*=c.fdm_attempt_decay**self.fdm_entries[market]
+        return base
     def enter(self,a,b,t,signal,score=0,priority=None,strength=0.):
         c=self.c; m=self.markets[a]
         if self.halted: self.entry_filters['halted']+=1; return
@@ -281,7 +295,7 @@ class Portfolio:
             if c.fdm_finish=='first' and k in self.fdm_won: self.entry_filters['fdm_first_profit']+=1; return
             if c.fdm_finish=='net' and self.fdm_pnl[k]>EPS: self.entry_filters['fdm_net_profit']+=1; return
         exposure=sum(p.cost for p in self.pos.values())+self.reserved()
-        budget=min(self.position_budget(score),self.cash-self.reserved(),c.bank*c.max_exposure-exposure,c.bank*c.max_event-self.event_cost(m.event))
+        budget=min(self.position_budget(score,signal,m.market),self.cash-self.reserved(),c.bank*c.max_exposure-exposure,c.bank*c.max_event-self.event_cost(m.event))
         if priority is not None and priority<c.rank_high:
             # Reserve part of the existing exposure envelope; never expand it.
             lower_room=max(0,c.bank*c.max_exposure*(1-c.rank_reserve)-exposure)
@@ -518,7 +532,7 @@ class Engine:
     def priority(self,p,a,b,size_score,strength):
         # Heuristic quality index, not an expected return or calibrated probability.
         c=self.cfg; m=self.markets[a]
-        target=min(p.position_budget(size_score),c.bank*c.max_event,c.bank*c.max_exposure)
+        target=min(p.position_budget(size_score,name,m.market),c.bank*c.max_event,c.bank*c.max_exposure)
         if target<=EPS or not b.asks or not b.bids: return None
         q,cost,_=p.quote(a,b,'buy',budget=target,limit=min(.999,min(b.asks)+.01))
         if q<=EPS or cost<c.min_position or q+EPS<m.min_size: return None

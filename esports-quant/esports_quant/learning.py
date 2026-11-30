@@ -724,7 +724,7 @@ class OnlineLearner:
                 predictions["tabpfn"] = _clip(cache["p"], .0001, .9999)
             else:
                 try:
-                    probabilities = foundation.predict_proba(vector)
+                    probabilities = np.asarray(foundation.predict_proba(vector), dtype=np.float64)
                     classes = list(foundation.classes_)
                     positive_index = classes.index(1)
                     value = _clip(float(probabilities[0, positive_index]), .0001, .9999)

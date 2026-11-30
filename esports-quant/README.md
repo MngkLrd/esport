@@ -1,27 +1,27 @@
-# Esports Quant 0.2.11 — online learning research build
+# Esports Quant 0.3.0 — hybrid adaptive learning engine
 
-**This package includes a derivative of the purchased Efferd template.** The original template license was not included in the supplied archive; use and redistribution remain subject to the license purchased by the user. Version 0.2.11 adds a persistent online logistic learner in shadow mode. It learns from one pre-result order-book snapshot per market and confirmed live market resolutions. It does not place orders or claim a validated trading edge.
+**This package includes a derivative of the purchased Efferd template.** The original template license was not included in the supplied archive; use and redistribution remain subject to the license purchased by the user. Version 0.3.0 replaces the single-snapshot logistic prototype with a hybrid adaptive ensemble: LightGBM, River Adaptive Random Forest, Hoeffding Adaptive Tree, Gaussian Naive Bayes, adaptive expert weighting and online beta calibration. It observes multi-timescale paired CLOB snapshots and learns only from confirmed live resolutions. It remains shadow-only and does not place orders.
 
 ## Windows
-- Existing Python 3.12 and requirements remain necessary.
+- Python 3.11+ is required for River 0.27.0; Python 3.12 is recommended. Install the pinned requirements before starting.
 - Install Node.js 20.9+ (22 recommended) and Bun if not already present.
 - Run START_WINDOWS.bat. If frontend/out/index.html is absent, it invokes BUILD_UI_WINDOWS.bat to install from the original bun.lock, typecheck and compile the Next.js static export. It stops visibly on errors. Network access to npm and the original Geist font provider is needed for the first build. After a successful build, only Python is needed to serve the compiled UI.
 - START_LEGACY_WINDOWS.bat explicitly opens the previous dashboard, not the native template.
 
 ## Current integration scope
-The current signal engine and learner use CLOB order-book prices and depth only. The learner captures one paired-market snapshot after 15 seconds of continuous observation, predicts the first-listed outcome, and updates only after a confirmed live market resolution. It uses online logistic regression with the market-price logit as its baseline, persists weights and pending samples in `runs/learning_model.json`, keeps pending markets subscribed across live-session restarts, and reports frozen prequential Brier/log-loss against the market baseline. Demo and replay outcomes are excluded from training. The model remains shadow-only and cannot place or size orders. No live scores, rounds/maps, HLTV statistics or team-form feeds are connected. Momentum, Reversal, Imbalance and FDM remain heuristic indices, not calibrated probabilities.
+The signal engine still receives public CLOB order books only. The learner now builds 60+ microstructure and trajectory features from synchronized paired books: multi-level depth, queue imbalance, microprice, book slope, top-of-book order-flow imbalance, complementary-outcome divergence, logit returns, volatility, trend efficiency, drawdown and age-stratified market context. It freezes up to 32 forecasts per market across eight age strata instead of retaining one early snapshot. Each market contributes total training weight 1, so long-lived markets do not dominate the learner. The model stack combines LightGBM (chronological rolling retraining in a background thread), River Adaptive Random Forest (per-tree drift adaptation), Hoeffding Adaptive Tree, Gaussian Naive Bayes, a market-price expert, adaptive log-loss weighting and online beta calibration. It persists River state, LightGBM model, training history and unresolved snapshots separately under `runs/learning_*`. Only confirmed live resolutions train it; demo and replay are excluded. It reports prequential Brier/log-loss against the market baseline and keeps a shadow-only decision policy. **There is still no live match telemetry** (rounds, score, kills, economy, player state, map state or team-form feed). The model currently learns market microstructure, not the underlying game state. Momentum, Reversal, Imbalance and FDM remain separate heuristic indices.
 Original Efferd Next.js/shadcn/Radix/Recharts app shell, area, pie, stacked bars and line charts are used directly, with actual /api/state data. The overview includes the original chart tooltips, delta indicators, gradients and component animations. Light/dark preserve original tokens; color uses a custom violet/teal/pink/amber palette. The event results dialog is implemented with Radix, shows the last 200 confirmed market results. No sample support dashboard figures are rendered. Secondary pages (launch, event controls, settings, reports) currently embed the complete legacy UI on the same origin; the next step is a native port of these controls. No simulation algorithms are implemented in React.
 
 The Python web server serves static export assets at /_next/ and old controls at /legacy. There is no separate API server, proxy, CORS or public binding. Local access checks retained.
 
 ## GitHub build
-The branch esports-quant-efferd-ui is built by .github/workflows/quant-efferd-build.yml. The Esports-Quant-0.2.11 artifact contains the runtime package files directly at the ZIP root, including START_WINDOWS.bat; extract it once and launch from that folder. Browser screenshots are uploaded separately as Esports-Quant-visual-QA-0.2.11.
+The branch esports-quant-efferd-ui is built by .github/workflows/quant-efferd-build.yml. The Esports-Quant-0.3.0 artifact contains the runtime package files directly at the ZIP root, including START_WINDOWS.bat; extract it once and launch from that folder. Browser screenshots are uploaded separately as Esports-Quant-visual-QA-0.3.0.
 
 ## Validation and limitations
-- Python unit tests, including online learning, persistence, prequential scoring, duplicate-result protection and demo/replay isolation, pass in CI.
+- Python unit tests cover multi-snapshot capture, order-flow features, per-market weighting, model persistence, drift reporting, chronological LightGBM validation, prequential scoring and demo/replay isolation.
 - Next.js dependency-aware typecheck and production static build passed.
 - Local HTTP smoke test and Chromium browser checks passed at 1728×900, 1366×768, 1024×768 and 390×844 in all three themes.
-- The downloadable runtime artifact includes START_WINDOWS.bat at its root and is ready to extract and run. The persistent learner state is created at runs/learning_model.json and is not reset when a new session starts.
+- The downloadable runtime artifact includes START_WINDOWS.bat at its root and is ready to extract and run. The learner persists state in learning_model_v2.json, learning_river_v2.pkl, learning_lgbm_v2.txt and learning_history_v2.jsonl in the runs root; these files survive new sessions.
 
 ---
 

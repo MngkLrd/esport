@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from esports_quant.core import Book,Config,Engine,Market
+from esports_quant.core import Book,Config,Engine,Market,Position
 from esports_quant.feed import parse_events,discover
 
 class ExecutionModel(unittest.TestCase):
@@ -21,7 +21,7 @@ class ExecutionModel(unittest.TestCase):
 
     def test_take_profit_is_capped_by_available_binary_upside(self):
         p=self.p
-        p.pos['a']=__import__('esports_quant.core',fromlist=['Position']).Position('a',10,9.5,0,'manual')
+        p.pos['a']=Position('a',10,9.5,0,'manual')
         p.position_pnl['a']=0.
         self.e.update('a',Book({.98:100},{.99:100},1,1,True),1)
         self.assertNotIn('a',p.pending)

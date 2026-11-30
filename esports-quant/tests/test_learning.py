@@ -100,6 +100,15 @@ class OnlineLearnerTests(unittest.TestCase):
             self.assertEqual(second.samples, 1)
             self.assertTrue(json.loads(path.read_text())["weights"])
 
+    def test_non_live_restored_market_is_not_entry_eligible(self):
+        markets = [
+            Market("a", "event", "condition", "CS2", "map", "Map winner", "A", live=False, live_scope="learning_pending"),
+            Market("b", "event", "condition", "CS2", "map", "Map winner", "B", live=False, live_scope="learning_pending"),
+        ]
+        engine = Engine(markets, Config(), learner=OnlineLearner(enabled=True))
+        self.assertEqual(engine.subscribed, {"a", "b"})
+        self.assertEqual(engine.entry_assets, set())
+
     def test_pending_learning_market_is_pinned_in_catalog(self):
         markets = [
             Market("a", "event", "condition", "CS2", "map", "Map winner", "A"),

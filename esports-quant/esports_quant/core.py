@@ -431,7 +431,7 @@ class Engine:
         for a,m in self.markets.items(): self.market_assets[m.market].append(a)
         self.portfolios=[Portfolio(n,cfg,self.markets,emit) for n in (RESEARCH_STRATEGIES if portfolio_mode=='compare' and policy and ('fdm' in [policy.get('strategy'),*policy.get('overrides',{}).values()]) else STRATEGIES if portfolio_mode=='compare' else ('shared',))]
         self.policy=validate_policy(policy or {},{m.event for m in self.markets.values()})
-        self.subscribed=set(self.markets); self.entry_assets=set(self.markets); self.catalog_stats=defaultdict(int)
+        self.subscribed=set(self.markets); self.entry_assets={a for a,m in self.markets.items() if m.live}; self.catalog_stats=defaultdict(int)
     def catalog_plan(self,candidates,limit,t):
         """Keep both outcomes, prioritise existing exposure, then discovery order."""
         groups={}

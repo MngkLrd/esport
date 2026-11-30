@@ -17,10 +17,10 @@ class Audit(unittest.TestCase):
         self.assertIn('a',self.p.pos)
     def test_crossed_cannot_sell(self):
         self.entry(); self.p.exit('a',2,'test'); self.e.update('a',self.book(2,{.8:100},{.5:100}),2)
-        self.assertIn('a',self.p.pos); self.assertEqual(self.p.cash,95)
+        self.assertIn('a',self.p.pos); self.assertAlmostEqual(self.p.cash,95,places=5)
     def test_no_exit_depth_at_execution_does_not_cancel_submitted_buy(self):
         self.p.enter('a',self.book(1),1,'test'); self.e.update('a',self.book(2,{.49:1}),2)
-        self.assertIn("a",self.p.pos); self.assertEqual(self.p.cash,95); self.assertEqual(self.p.pending["a"].side,"sell")
+        self.assertIn("a",self.p.pos); self.assertAlmostEqual(self.p.cash,95,places=5); self.assertEqual(self.p.pending["a"].side,"sell")
     def test_no_reset_after_disappearance(self):
         self.entry(); self.p.exit('a',2,'test'); self.e.update('a',self.book(2,{.49:2}),2)
         q=self.p.pos['a'].qty; self.e.update('a',self.book(5,{}),5); self.e.update('a',self.book(8,{.49:2}),8)

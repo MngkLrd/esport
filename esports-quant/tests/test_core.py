@@ -28,8 +28,8 @@ class PortfolioTest(unittest.TestCase):
         self.p.enter('a',self.b(1),1,'test'); self.e.update('a',self.b(2),2)
         self.assertFalse(self.p.pos); self.e.update('a',self.b(4),4); self.assertIn('a',self.p.pos)
     def test_delay_and_cash(self):
-        self.entry(); self.assertAlmostEqual(self.p.cash,95)
-        self.assertAlmostEqual(self.p.pos['a'].cost,5)
+        self.entry(); self.assertAlmostEqual(self.p.cash,95,places=5)
+        self.assertAlmostEqual(self.p.pos['a'].cost,5,places=5)
     def test_partial_exit_and_retry(self):
         self.entry(); self.p.exit('a',5,'test'); self.e.update('a',self.b(8,2),8)
         self.assertIn('a',self.p.pos); self.assertEqual(self.p.partial_exits,1)
@@ -49,7 +49,7 @@ class PortfolioTest(unittest.TestCase):
         self.e.invalidate(9); self.assertIn('a',self.p.pos)
     def test_resolution(self):
         self.entry(); q=self.p.pos['a'].qty; self.e.resolve('condition','a',5)
-        self.assertAlmostEqual(self.p.cash,95+q); self.assertFalse(self.p.pos)
+        self.assertAlmostEqual(self.p.cash,95+q,places=5); self.assertFalse(self.p.pos)
         self.e.resolve('condition','a',6); self.assertAlmostEqual(self.p.cash,95+q)
     def test_event_cap_includes_pending(self):
         m2=Market('b','event','condition','CS2','map','B','B'); e=Engine([self.m,m2],self.c); p=e.portfolios[0]

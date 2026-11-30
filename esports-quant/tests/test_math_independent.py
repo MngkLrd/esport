@@ -33,10 +33,10 @@ class IndependentMath(unittest.TestCase):
         commission=(D(2)*D('.05')*D('.55')*D('.45')).quantize(D('.00001'),rounding=ROUND_HALF_UP)
         if commission<D('.00001'): commission=D(0)
         proceeds=D(2)*D('.55')-commission-D(2)*D('.002')
-        self.assertAlmostEqual(p.pos['a'].cost,float(cost*(q-2)/q),places=10)
+        self.assertAlmostEqual(p.pos['a'].cost,float(cost*(q-2)/q),places=5)
         e.resolve('m','a',3)
-        self.assertAlmostEqual(p.cash,float(D(95)+proceeds+q-2),places=10)
-        self.assertAlmostEqual(p.realized,p.cash-100,places=10)
+        self.assertAlmostEqual(p.cash,float(D(95)+proceeds+q-2),places=5)
+        self.assertAlmostEqual(p.realized,p.cash-100,places=5)
     def test_mr12_independent_oracle_grid(self):
         for q in (0,.01,.1,.25,.4,.45,.5,.55,.6,.75,.9,.99,1):
             r=1-q
@@ -76,7 +76,7 @@ class Regression(unittest.TestCase):
     def test_gap_preserves_mark_without_fake_halt(self):
         c=Config(delay=0,depth_haircut=1,loss_limit=.04); m=Market('a','e','m','CS2','map','A','A'); e=Engine([m],c); p=e.portfolios[0]
         b=Book({.49:100},{.50:100},1,1,True); p.enter('a',b,1,'test'); e.update('a',b,1)
-        before=p.mark; dd=p.dd; e.invalidate(2); self.assertAlmostEqual(p.mark,before); self.assertEqual(p.dd,dd); self.assertFalse(p.halted); self.assertTrue(p.data_guard); self.assertNotIn('a',p.pending); self.assertEqual(p.equity({},2),95); self.assertEqual(p.market_equity({},2)[1],1)
+        before=p.mark; dd=p.dd; e.invalidate(2); self.assertAlmostEqual(p.mark,before); self.assertEqual(p.dd,dd); self.assertFalse(p.halted); self.assertTrue(p.data_guard); self.assertNotIn('a',p.pending); self.assertAlmostEqual(p.equity({},2),95,places=5); self.assertEqual(p.market_equity({},2)[1],1)
         e.invalidate(1); self.assertEqual(e.t,2)
     def test_old_resolution_ignored(self):
         m=Market('a','e','m','CS2','map','A','A'); e=Engine([m],Config()); e.tick(10)

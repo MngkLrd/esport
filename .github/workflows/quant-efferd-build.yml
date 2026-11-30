@@ -33,7 +33,7 @@ jobs:
         run: bun run typecheck && bun run build
       - name: Stage packaged app for smoke test
         run: |
-          printf 'Esports Quant 0.3.4. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root. Python dependencies are installed automatically into .venv on first launch.\n' > QA.txt
+          printf 'Esports Quant 0.3.5. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root. Python dependencies are installed automatically into .venv on first launch.\n' > QA.txt
           mkdir -p "$RUNNER_TEMP/quant-package/frontend"
           cp -a esports_quant tests START_WINDOWS.bat START_FOUNDATION_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat SETUP_PYTHON_WINDOWS.bat config.json requirements.txt requirements-foundation.txt README.md QA.txt "$RUNNER_TEMP/quant-package/"
           cp -a frontend/out "$RUNNER_TEMP/quant-package/frontend/"
@@ -60,6 +60,11 @@ jobs:
             const page=await browser.newPage({viewport:{width:1600,height:1000}});
             const errors=[];page.on('pageerror', e=>errors.push(String(e)));
             await page.goto('http://127.0.0.1:8765/',{waitUntil:'networkidle'});
+            await page.getByLabel('Длительность, с',{exact:true}).waitFor();
+            if(await page.getByLabel('Длительность, с',{exact:true}).inputValue()!=='1200')throw Error('Default duration must be 20 minutes');
+            await page.evaluate(()=>localStorage.setItem('quant-settings-v2',JSON.stringify({seconds:300})));
+            await page.reload({waitUntil:'networkidle'});
+            if(await page.getByLabel('Длительность, с',{exact:true}).inputValue()!=='1200')throw Error('Legacy five-minute preference was not migrated');
             await page.getByText('Рыночная оценка',{exact:true}).waitFor();
             await page.getByLabel('Рабочий банк, $',{exact:true}).waitFor();
             async function assertGeometry(p, tag){
@@ -126,16 +131,16 @@ jobs:
           node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
       - name: Package verified app
         run: |
-          printf 'Esports Quant 0.3.4. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed.\n' > "$RUNNER_TEMP/quant-package/QA.txt"
+          printf 'Esports Quant 0.3.5. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed.\n' > "$RUNNER_TEMP/quant-package/QA.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: Esports-Quant-0.3.4
+          name: Esports-Quant-0.3.5
           path: ${{ runner.temp }}/quant-package/
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: Esports-Quant-visual-QA-0.3.4
+          name: Esports-Quant-visual-QA-0.3.5
           path: |
             ${{ runner.temp }}/quant-ui.png
             ${{ runner.temp }}/quant-layout-*.png

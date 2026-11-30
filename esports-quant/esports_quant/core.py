@@ -19,7 +19,7 @@ def validate_policy(policy,events=None):
     return {"strategy":default,"events":None if allowed is None else sorted(set(allowed)),"overrides":dict(overrides)}
 
 def fee(q,p,rate):
-    """Polymarket taker fee in USDC, rounded half-up to 5 decimals; sub-cent-unit fees round to zero."""
+    """Polymarket taker fee in USDC, rounded half-up to 5 decimals; amounts that round below 0.00001 USDC are zero."""
     raw=Decimal(str(q))*Decimal(str(rate))*Decimal(str(p))*(Decimal(1)-Decimal(str(p)))
     rounded=raw.quantize(Decimal('0.00001'),rounding=ROUND_HALF_UP)
     return float(rounded) if rounded>=Decimal('0.00001') else 0.

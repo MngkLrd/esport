@@ -22,7 +22,8 @@ class WebsocketIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(messages[0]['assets_ids'],['a'])
         self.assertTrue(messages[0]['custom_feature_enabled'])
         self.assertEqual([x['type'] for x in records if x['type']!='feed_status'],['book','book','resolution','tick'])
-        self.assertEqual(records[1]['bids'],[(.49,90)])
+        data_records=[x for x in records if x['type']!='feed_status']
+        self.assertEqual(data_records[1]['bids'],[(.49,90)])
 
 
     async def test_silent_socket_is_reconnected_and_resubscribed(self):

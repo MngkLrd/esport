@@ -421,7 +421,7 @@ async def stream(markets,seconds,handle,*,refresh=None,plan=None,interval=60,
                             last_ping_sent=now
 
                         idle_remaining=max(.01,idle_timeout-(now-last_inbound))
-                        timeout=min(.5,idle_remaining,max(.01,end-now))
+                        timeout=min(.1,idle_remaining,max(.01,end-now))
                         try:
                             msg=await asyncio.wait_for(ws.recv(),timeout=timeout)
                         except asyncio.TimeoutError:

@@ -34,3 +34,22 @@ class FrontendDelivery(unittest.TestCase):
    state=app.start({'mode':'demo','policy':{'strategy':'all'}})
    self.assertEqual(state['seconds'],1200)
    self.assertEqual(thread.call_args.kwargs['args'][3],1200)
+
+ def test_feed_health_is_exposed_and_saved_in_report(self):
+  import time
+  from esports_quant.core import Market
+  markets=[Market('a','event','condition','CS2','map','Map winner','A'),
+           Market('b','event','condition','CS2','map','Map winner','B')]
+  async def fake_stream(ms,secs,handle,**kwargs):
+   handle({'type':'feed_status','t':time.time(),'status':'connected','connected':True,
+           'reconnects':0,'last_book_at':time.time(),'reconciled_resolutions':0})
+   handle({'type':'book','asset':'a','t':time.time(),'bids':[[.49,100]],'asks':[[.51,100]]})
+   handle({'type':'feed_status','t':time.time(),'status':'session_finished','connected':False,
+           'reconnects':1,'last_book_at':time.time(),'reconciled_resolutions':1})
+  with patch('esports_quant.webui.discover',return_value=markets),patch('esports_quant.webui.stream',fake_stream):
+   self.app.start({'mode':'live','seconds':10,'games':['CS2']})
+   state=self.wait()
+  self.assertEqual(state['feed_health']['status'],'session_finished')
+  self.assertEqual(state['feed_health']['reconnects'],1)
+  self.assertEqual(state['feed_health']['reconciled_resolutions'],1)
+  self.assertEqual(state['report']['feed_health']['status'],'session_finished')

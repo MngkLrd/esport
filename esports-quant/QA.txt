@@ -1,9 +1,10 @@
-Esports Quant 0.3.5 — source and package validation
-139/139 Python unit tests are expected in GitHub Actions; includes API default-duration coverage.
+Esports Quant 0.3.6 — source and package validation
+144/144 Python unit tests expected in GitHub Actions.
 Next.js dependency-aware typecheck and production static build are checked in CI.
-Packaged-runtime HTTP and Chromium smoke tests verify the 20-minute default and one-time migration of old 300-second browser settings.
-The API fallback and both native and legacy dashboard defaults are 1200 seconds (20 minutes).
-Windows startup uses the prebuilt frontend at frontend/out and installs Python dependencies into an isolated .venv.
-FDM defaults: maximum 3 filled attempts per binary market; each next stake is capped at 80% of the previous actual fill; stop after the first profitable closed position. No martingale.
-Legacy tapes retain their recorded FDM semantics during replay.
-PAPER ONLY. The hybrid learner is shadow-only and has no live match telemetry. Positive EV and profitability have not been established.
+Packaged-runtime Chromium smoke tests verify the 20-minute default, migration of old 300-second settings in both native and legacy dashboards, and the live data/model diagnostics panels.
+The dashboard API and CLI live command both default to 1200 seconds (20 minutes).
+CLOB application PING runs every 9 seconds; 30-second inbound-silence watchdog forces reconnect with jittered exponential backoff. Every reconnect resubscribes and receives fresh book snapshots.
+Gamma resolution reconciliation runs every 30 seconds and settles only closed binary markets with exact matching token IDs and unambiguous 1/0 outcome prices.
+Incomplete Gamma catalogues are rejected; the last known active catalogue is preserved until a complete scan succeeds.
+139 previous Python tests plus five new regression tests for duration defaults, silent-socket recovery, partial discovery, Gamma settlement reconciliation and feed-health reporting.
+PAPER ONLY. The hybrid learner remains shadow-only and does not submit orders. It learns from paired CLOB books, not in-game telemetry. Positive EV and profitability have not been established.

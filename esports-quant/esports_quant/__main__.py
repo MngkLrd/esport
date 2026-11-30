@@ -1,7 +1,7 @@
 import argparse, asyncio, json, random, time, logging, pathlib
 from dataclasses import asdict
 from .core import Market, Config, Engine, Book
-from .feed import discover,stream,GAMES,ESPORTS
+from .feed import discover,stream,reconcile_resolutions,GAMES,ESPORTS
 from .tracking import Tracker, MODES
 from .learning import OnlineLearner
 
@@ -34,7 +34,7 @@ def main():
     ap=argparse.ArgumentParser(description='Esports Quant PAPER research terminal')
     ap.add_argument('--tracking',choices=MODES,default=None,help='Compact recording by default for live; full for demo/replay, capped at 256 MiB'); ap.add_argument('--config',default=None); ap.add_argument('--out',default='runs'); sub=ap.add_subparsers(dest='mode',required=True)
     d=sub.add_parser('discover'); d.add_argument('--include-scheduled',action='store_true'); d.add_argument('--limit',type=int,default=60)
-    d=sub.add_parser('live'); d.add_argument('--seconds',type=int,default=300); d.add_argument('--limit',type=int,default=60); d.add_argument('--markets',help='JSON market list from discover or manually checked metadata'); d.add_argument('--include-scheduled',action='store_true'); d.add_argument('--refresh',type=int,default=60,help='Seconds between live scans; 0 disables')
+    d=sub.add_parser('live'); d.add_argument('--seconds',type=int,default=1200); d.add_argument('--limit',type=int,default=60); d.add_argument('--markets',help='JSON market list from discover or manually checked metadata'); d.add_argument('--include-scheduled',action='store_true'); d.add_argument('--refresh',type=int,default=60,help='Seconds between live scans; 0 disables')
     d=sub.add_parser('demo'); d.add_argument('--seed',type=int,default=42)
     d=sub.add_parser('replay'); d.add_argument('tape')
     args=ap.parse_args(); logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
@@ -84,7 +84,10 @@ def main():
     try:
         if initial_error: handle({'type':'scan_error','t':time.time(),'error':initial_error})
         if args.mode=='live':
-            options={} if args.markets or not args.refresh else {'refresh':lambda:discover(args.include_scheduled,limit=args.limit),'plan':lambda found,t:e.catalog_plan(found,args.limit,t),'interval':args.refresh}
+            options={'reconcile':lambda snapshot:reconcile_resolutions(snapshot),'reconcile_interval':30}
+            if not args.markets and args.refresh:
+                options.update(refresh=lambda:discover(args.include_scheduled,limit=args.limit),
+                               plan=lambda found,t:e.catalog_plan(found,args.limit,t),interval=args.refresh)
             asyncio.run(stream(ms,args.seconds,handle,**options))
         else:
             for r in records: handle(r)

@@ -24,6 +24,8 @@ class FrontendDelivery(unittest.TestCase):
      self.assertIn('Максимум попыток (1–3)',legacy)
      self.assertIn('Следующая попытка, % от предыдущей',legacy)
      self.assertIn('legacyFdmDefaults',legacy)
+     self.assertIn('x.seconds===300?1200:x.seconds',legacy)
+     self.assertIn('duration_version:3',legacy)
     finally:server.shutdown();thread.join()
 
  def test_api_default_duration_is_twenty_minutes(self):

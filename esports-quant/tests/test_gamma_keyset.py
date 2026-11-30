@@ -1,6 +1,6 @@
 import gzip,io,json,unittest,urllib.error,urllib.parse
 from unittest.mock import patch
-from esports_quant.feed import _event_page,discover,parse_events,discovery_tags
+from esports_quant.feed import _event_page,discover,parse_events,discovery_tags,reconcile_resolutions
 
 def response(data):
     return io.BytesIO(json.dumps(data).encode())
@@ -26,10 +26,11 @@ class Keyset(unittest.TestCase):
         with patch('urllib.request.urlopen',side_effect=fake): result=discover()
         self.assertEqual(len(result),2); self.assertEqual(len(requests),2*len(discovery_tags(None)))
         self.assertEqual(requests[1]['after_cursor'],['a+b/='])
-    def test_repeated_cursor_stops(self):
+    def test_repeated_cursor_rejects_incomplete_catalogue(self):
         with patch('esports_quant.feed._event_page',side_effect=lambda p:([event()],'same')) as u:
-            with self.assertLogs('esports_quant.feed',level='WARNING'): result=discover(pages=99)
-        self.assertEqual(u.call_count,2*len(discovery_tags(None))); self.assertEqual(len(result),2)
+            with self.assertLogs('esports_quant.feed',level='WARNING'):
+                with self.assertRaisesRegex(RuntimeError,'incomplete'): discover(pages=99)
+        self.assertEqual(u.call_count,2*len(discovery_tags(None)))
     def test_invalid_page_and_http_error(self):
         with patch('urllib.request.urlopen',return_value=response([])):
             with self.assertRaises(ValueError): _event_page({})
@@ -41,6 +42,40 @@ class Keyset(unittest.TestCase):
         with patch('esports_quant.feed._event_page',side_effect=RuntimeError('406')):
             with self.assertLogs('esports_quant.feed',level='WARNING'):
                 with self.assertRaisesRegex(RuntimeError,'Discovery failed'): discover()
+
+    def test_partial_tag_failure_rejects_partial_catalogue(self):
+        tags=discovery_tags(None)
+        def fake(params):
+            if params['tag_slug']==tags[1]:
+                raise RuntimeError('temporary tag outage')
+            return ([event()] if params['tag_slug']==tags[0] else [],None)
+        with patch('esports_quant.feed._event_page',side_effect=fake):
+            with self.assertLogs('esports_quant.feed',level='WARNING'):
+                with self.assertRaisesRegex(RuntimeError,'refusing a partial catalogue'):
+                    discover()
+
+    def test_gamma_reconciles_only_unambiguous_closed_binary_markets(self):
+        markets=[
+            type('M',(),{'market':'resolved','asset':'a'})(),
+            type('M',(),{'market':'resolved','asset':'b'})(),
+            type('M',(),{'market':'open','asset':'c'})(),
+            type('M',(),{'market':'open','asset':'d'})(),
+            type('M',(),{'market':'void','asset':'e'})(),
+            type('M',(),{'market':'void','asset':'f'})(),
+        ]
+        payload=[
+            {'conditionId':'resolved','closed':True,'clobTokenIds':'["a","b"]','outcomePrices':'["1","0"]'},
+            {'conditionId':'open','closed':False,'clobTokenIds':'["c","d"]','outcomePrices':'["0.7","0.3"]'},
+            {'conditionId':'void','closed':True,'clobTokenIds':'["e","f"]','outcomePrices':'["0.5","0.5"]'},
+        ]
+        with patch('urllib.request.urlopen',return_value=response(payload)) as request:
+            rows=reconcile_resolutions(markets)
+        self.assertEqual(len(rows),1)
+        self.assertEqual((rows[0]['market'],rows[0]['winner'],rows[0]['source']),('resolved','a','gamma_reconciliation'))
+        query=urllib.parse.parse_qs(urllib.parse.urlsplit(request.call_args.args[0].full_url).query)
+        self.assertEqual(query['closed'],['any'])
+        self.assertEqual(set(query['condition_ids']),{'resolved','open','void'})
+
     def test_unrelated_esports_tag(self):
         self.assertEqual(parse_events([{'id':'2','title':'Will MoistCr1TiKaL get a haircut in 2026?','tags':[{'slug':'esports'}],'live':True,'markets':event()['markets']}]),[])
 

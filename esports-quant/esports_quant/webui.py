@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, unquote
 import mimetypes
 from .core import Config, Engine, Market, validate_policy
-from .feed import discover, stream, GAMES
+from .feed import discover, stream, reconcile_resolutions, GAMES
 from .__main__ import demo, run_record
 from .tracking import Tracker, MODES, atomic_report
 from .learning import OnlineLearner
@@ -25,7 +25,7 @@ class Dashboard:
     def __init__(self, root):
         self.root=Path(root); self.root.mkdir(parents=True,exist_ok=True)
         self.lock=threading.RLock(); self.stop_flag=threading.Event(); self.requested_policy=None; self.thread=None
-        self.state={'status':'idle','report':None,'events':[],'trades':[],'event_results':[],'event_results_total':0,'history':[],'markets':[],'message':'','run_id':None,'feed_gaps':0,'book_updates':0}
+        self.state={'status':'idle','report':None,'events':[],'trades':[],'event_results':[],'event_results_total':0,'history':[],'markets':[],'message':'','run_id':None,'feed_gaps':0,'book_updates':0,'feed_health':{'status':'idle','connected':False,'reconnects':0,'reconciled_resolutions':0}}
     def snapshot(self):
         with self.lock: return json.loads(json.dumps(self.state,allow_nan=False))
     @staticmethod
@@ -70,7 +70,7 @@ class Dashboard:
         with self.lock:
             if self.state['status'] in ('starting','running','stopping'): raise ValueError('A session is already running')
             self.stop_flag=threading.Event(); self.requested_policy=None; rid=f'{mode}-{uuid.uuid4().hex[:12]}'
-            self.state={'status':'starting','report':None,'events':[],'trades':[],'event_results':[],'event_results_total':0,'history':[],'markets':[],'message':'Подготовка сессии','run_id':rid,'mode':mode,'config':asdict(cfg),'feed_gaps':0,'book_updates':0,'elapsed':0,'seconds':seconds,'portfolio_mode':portfolio_mode,'policy':policy,'tracking_mode':tracking}
+            self.state={'status':'starting','report':None,'events':[],'trades':[],'event_results':[],'event_results_total':0,'history':[],'markets':[],'message':'Подготовка сессии','run_id':rid,'mode':mode,'config':asdict(cfg),'feed_gaps':0,'book_updates':0,'elapsed':0,'seconds':seconds,'portfolio_mode':portfolio_mode,'policy':policy,'tracking_mode':tracking,'feed_health':{'status':'connecting','connected':False,'reconnects':0,'reconciled_resolutions':0}}
             self.thread=threading.Thread(target=self.worker,args=(rid,mode,cfg,seconds,seed,games,kinds,self.stop_flag,limit,portfolio_mode,policy,tracking),daemon=True); self.thread.start()
         return self.snapshot()
     def stop(self):
@@ -117,7 +117,7 @@ class Dashboard:
                 now=time.monotonic()
                 if force or now-last>=1 or tracker.due(e.t,now):
                     report=e.report(); last=now
-                    with self.lock: report.update(event_results=self.state['event_results'].copy(),event_results_total=self.state['event_results_total'])
+                    with self.lock: report.update(event_results=self.state['event_results'].copy(),event_results_total=self.state['event_results_total'],feed_health=self.state.get('feed_health'))
                     with self.lock:
                         self.state.update(report=report,elapsed=now-started,tracking=tracker.status(),**counts)
                     tracker.checkpoint(report,now-started,counts,'running')
@@ -127,6 +127,18 @@ class Dashboard:
                     point={'t':e.t,'values':{p.name:round(p.market_equity(e.books,e.t)[0],4) for p in e.portfolios}}
                     with self.lock: self.state['history']=(self.state['history']+[point])[-1200:]
             def handle(r):
+                if r.get('type')=='feed_status':
+                    with self.lock:
+                        previous=self.state.get('feed_health') or {}
+                        health={k:v for k,v in r.items() if k not in ('type','t')}
+                        health['updated_at']=r.get('t')
+                        self.state['feed_health']=health
+                    if previous.get('status')!=health.get('status') or previous.get('reconnects')!=health.get('reconnects'):
+                        tracker.event({'type':'feed_health','t':r.get('t'),'status':health.get('status'),
+                                       'connected':health.get('connected'),'reconnects':health.get('reconnects'),
+                                       'last_error':health.get('last_error')})
+                    publish()
+                    return
                 with self.lock:
                     new=self.requested_policy; self.requested_policy=None
                     if new is not None:
@@ -158,7 +170,7 @@ class Dashboard:
                     handle(r)
             else:
                 async def run():
-                    task=asyncio.create_task(stream(ms,seconds,handle,refresh=lambda:discover(False,limit=limit,games=games,kinds=kinds),plan=lambda found,t:e.catalog_plan(found,limit,t),interval=60))
+                    task=asyncio.create_task(stream(ms,seconds,handle,refresh=lambda:discover(False,limit=limit,games=games,kinds=kinds),plan=lambda found,t:e.catalog_plan(found,limit,t),interval=60,reconcile=lambda snapshot:reconcile_resolutions(snapshot),reconcile_interval=30))
                     try:
                         while not task.done() and not stop.is_set(): await asyncio.sleep(.1)
                         if stop.is_set() and not task.done(): task.cancel()
@@ -174,7 +186,7 @@ class Dashboard:
             report=e.report() if e else None
             status='error' if failed else 'stopped' if stop.is_set() else 'finished'
             if report:
-                with self.lock: report.update(event_results=self.state['event_results'].copy(),event_results_total=self.state['event_results_total'])
+                with self.lock: report.update(event_results=self.state['event_results'].copy(),event_results_total=self.state['event_results_total'],feed_health=self.state.get('feed_health'))
                 report.update(config=asdict(cfg),source=mode,**counts)
                 try:
                     if tracker:

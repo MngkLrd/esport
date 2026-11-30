@@ -10,7 +10,7 @@ from .__main__ import run_record
 def compare(path):
     with open(path,encoding='utf-8') as f:
         meta=json.loads(next(f)); ms=[Market(**m) for m in meta['markets']]
-        cfg=Config(**meta.get('config',{})); profiles=('legacy','low','balanced','high')
+        cfg=Config.from_record(meta['config']) if 'config' in meta else Config(); profiles=('legacy','low','balanced','high')
         engines=[Engine(ms,replace(cfg,fdm_model=p),portfolio_mode='shared',policy={'strategy':'fdm'}) for p in profiles]
         n=0
         for line in f:

@@ -256,7 +256,7 @@ class HybridLearnerTests(unittest.TestCase):
                 path = Path(root) / "learning_model_v3.json"
                 learner = OnlineLearner(path, enabled=True)
                 records = []
-                for index in range(15):
+                for index in range(25):
                     label = index % 2
                     records.append({
                         "market": f"m-{index}", "event": f"event-{index}",
@@ -265,7 +265,7 @@ class HybridLearnerTests(unittest.TestCase):
                         "snapshots": [synthetic_snapshot(label, index * 2),
                                       synthetic_snapshot(label, index * 2 + 1)],
                     })
-                learner._train_tabpfn(records, records[:10], records[10:], 15)
+                learner._train_tabpfn(records, records[:20], records[20:], 25)
                 self.assertEqual(learner.tabpfn_status, "ready")
                 self.assertIsNotNone(learner.tabpfn_model)
                 self.assertTrue((Path(root) / "learning_tabpfn_v3.pkl").is_file())

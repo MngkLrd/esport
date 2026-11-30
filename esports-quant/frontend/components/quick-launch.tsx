@@ -8,7 +8,7 @@ type Config=Record<string,number|string>;
 type Sizing="fixed"|"score"|"percent";
 type Model="legacy"|"low"|"balanced"|"high";
 type Quick={bank:string;stake:string;stakeMin:string;stakeMax:string;percent:string;spread:string;sizing:Sizing;mode:"live"|"demo";portfolio:"shared"|"compare";seconds:string;fdm:boolean;model:Model};
-type Saved={config?:Config;mode?:string;portfolio_mode?:string;seconds?:number;limit?:number;seed?:number;tracking?:string;games?:string[];kinds?:string[];policy?:{strategy?:string}};
+type Saved={config?:Config;mode?:string;portfolio_mode?:string;seconds?:number;duration_version?:number;limit?:number;seed?:number;tracking?:string;games?:string[];kinds?:string[];policy?:{strategy?:string}};
 const games=["CS2","LoL","Dota 2","Valorant","Football","Basketball","Tennis","Hockey"];
 const storageKey="quant-settings-v2";
 const models:Model[]=["legacy","low","balanced","high"];
@@ -16,7 +16,7 @@ const readSaved=():Saved=>{try{return JSON.parse(localStorage.getItem(storageKey
 const initial=(d:Config,s:Saved):Quick=>{
  const c={...d,...s.config};
  return {bank:String(c.bank),stake:String(c.stake),stakeMin:String(c.stake_min),stakeMax:String(c.stake_max),percent:String(c.stake_percent),spread:String(Number((Number(c.max_spread)*100).toFixed(6))),
- sizing:c.sizing_mode==="score"||c.sizing_mode==="percent"?c.sizing_mode:"fixed",mode:s.mode==="demo"?"demo":"live",portfolio:s.portfolio_mode==="compare"?"compare":"shared",seconds:String(s.seconds??300),fdm:s.policy?.strategy==="fdm",model:models.includes(c.fdm_model as Model)?c.fdm_model as Model:"legacy"};
+ sizing:c.sizing_mode==="score"||c.sizing_mode==="percent"?c.sizing_mode:"fixed",mode:s.mode==="demo"?"demo":"live",portfolio:s.portfolio_mode==="compare"?"compare":"shared",seconds:String(s.duration_version===3?(s.seconds??1200):(s.seconds==null||s.seconds===300?1200:s.seconds)),fdm:s.policy?.strategy==="fdm",model:models.includes(c.fdm_model as Model)?c.fdm_model as Model:"legacy"};
 };
 const selectClass="h-9 w-full min-w-0 rounded-lg border border-input bg-background px-2 text-sm focus-visible:outline-ring disabled:opacity-50";
 export function QuickLaunch({active,onStarted}:{active:boolean;onStarted:(s:unknown)=>void}){
@@ -42,7 +42,7 @@ export function QuickLaunch({active,onStarted}:{active:boolean;onStarted:(s:unkn
    const r=await fetch("/api/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
    const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);
    onStarted(data);
-   try{localStorage.setItem(storageKey,JSON.stringify(payload))}catch{}
+   try{localStorage.setItem(storageKey,JSON.stringify({...payload,duration_version:3}))}catch{}
   }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
  }
  return <Card className="quant-quick-launch shrink-0 min-w-0 shadow-none dark:ring-0" id="quick-launch">
@@ -57,7 +57,7 @@ export function QuickLaunch({active,onStarted}:{active:boolean;onStarted:(s:unkn
   <label className="grid min-w-0 content-start gap-1 text-xs text-muted-foreground">Режим торговли<select aria-label="Режим торговли" className={selectClass} value={q.mode} onChange={e=>{const mode=e.target.value as Quick["mode"];setQ(old=>old?{...old,mode,seconds:mode==="demo"&&Number(old.seconds)>3600?"3600":old.seconds}:old)}}><option value="live">Live · виртуально</option><option value="demo">Demo</option></select></label>
   <label className="grid min-w-0 content-start gap-1 text-xs text-muted-foreground">Учёт банка<select aria-label="Учёт банка" className={selectClass} value={q.portfolio} onChange={e=>put("portfolio",e.target.value as Quick["portfolio"])}><option value="shared">Общий банк</option><option value="compare">Сравнение</option></select></label>
   <label className="grid min-w-0 content-start gap-1 text-xs text-muted-foreground">Длительность, с<Input aria-label="Длительность, с" type="number" min="1" max={q.mode==="demo"?3600:172800} step="1" value={q.seconds} onChange={e=>put("seconds",e.target.value)}/></label>
-  </fieldset><div className="quant-quick-actions mt-3 flex flex-wrap items-center gap-2">{[3600,21600,86400,172800].filter(v=>q.mode==="live"||v<=3600).map(v=><Button key={v} variant={Number(q.seconds)===v?"secondary":"outline"} size="sm" type="button" disabled={locked} onClick={()=>put("seconds",String(v))}>{v/3600} ч</Button>)}<span className="flex-1"/><Button asChild size="sm" variant="ghost"><a href="#/launch">Настроить / Авто</a></Button><Button type="submit" size="sm" disabled={locked}>{busy?"Запуск…":"Авто · запуск"}</Button></div>
+  </fieldset><div className="quant-quick-actions mt-3 flex flex-wrap items-center gap-2">{[1200,3600,21600,86400,172800].filter(v=>q.mode==="live"||v<=3600).map(v=><Button key={v} variant={Number(q.seconds)===v?"secondary":"outline"} size="sm" type="button" disabled={locked} onClick={()=>put("seconds",String(v))}>{v===1200?"20 мин":`${v/3600} ч`}</Button>)}<span className="flex-1"/><Button asChild size="sm" variant="ghost"><a href="#/launch">Настроить / Авто</a></Button><Button type="submit" size="sm" disabled={locked}>{busy?"Запуск…":"Авто · запуск"}</Button></div>
   <p className="mt-2 text-xs text-muted-foreground">{q.fdm?"FDM включён: только экспериментальная стратегия вместо трёх базовых. Модель не обучена.":"FDM выключен: Momentum, Reversal и Imbalance."} {q.portfolio==="compare"?"Банк на каждый портфель; при FDM остальные портфели не торгуют.":"Один общий банк."} {active?"Параметры применяются при следующем запуске.":"Стандартные параметры движка; дисциплины и лимит из сохранённых настроек."}</p>
   </form>}{error&&<p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}</CardContent>
  </Card>;

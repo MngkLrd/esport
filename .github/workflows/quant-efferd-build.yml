@@ -31,6 +31,14 @@ jobs:
         run: bun install --frozen-lockfile
       - working-directory: esports-quant/frontend
         run: bun run typecheck && bun run build
+      - name: Stage packaged app for smoke test
+        run: |
+          printf 'Esports Quant 0.3.4. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root. Python dependencies are installed automatically into .venv on first launch.\n' > QA.txt
+          mkdir -p "$RUNNER_TEMP/quant-package/frontend"
+          cp -a esports_quant tests START_WINDOWS.bat START_FOUNDATION_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat SETUP_PYTHON_WINDOWS.bat config.json requirements.txt requirements-foundation.txt README.md QA.txt "$RUNNER_TEMP/quant-package/"
+          cp -a frontend/out "$RUNNER_TEMP/quant-package/frontend/"
+          find "$RUNNER_TEMP/quant-package" -type d -name __pycache__ -prune -exec rm -rf {} +
+          find "$RUNNER_TEMP/quant-package" -type f -name '*.pyc' -delete
       - name: Smoke test exported frontend
         run: |
           test -f "$RUNNER_TEMP/quant-package/frontend/out/index.html"
@@ -116,14 +124,6 @@ jobs:
           })().catch(e=>{console.error(e);process.exit(1)});
           EOF
           node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
-      - name: Stage packaged app for smoke test
-        run: |
-          printf 'Esports Quant 0.3.4. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root. Python dependencies are installed automatically into .venv on first launch.\n' > QA.txt
-          mkdir -p "$RUNNER_TEMP/quant-package/frontend"
-          cp -a esports_quant tests START_WINDOWS.bat START_FOUNDATION_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat SETUP_PYTHON_WINDOWS.bat config.json requirements.txt requirements-foundation.txt README.md QA.txt "$RUNNER_TEMP/quant-package/"
-          cp -a frontend/out "$RUNNER_TEMP/quant-package/frontend/"
-          find "$RUNNER_TEMP/quant-package" -type d -name __pycache__ -prune -exec rm -rf {} +
-          find "$RUNNER_TEMP/quant-package" -type f -name '*.pyc' -delete
       - name: Package verified app
         run: |
           printf 'Esports Quant 0.3.4. 138 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed.\n' > "$RUNNER_TEMP/quant-package/QA.txt"

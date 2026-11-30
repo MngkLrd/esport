@@ -1,0 +1,155 @@
+name: Esports Quant integrated frontend
+on:
+  push:
+    branches: [esports-quant-efferd-ui]
+    paths: ['esports-quant/**', '.github/workflows/quant-efferd-build.yml']
+  pull_request:
+    branches: [main]
+    paths: ['esports-quant/**', '.github/workflows/quant-efferd-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: esports-quant
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - working-directory: esports-quant/frontend
+        run: bun install --frozen-lockfile
+      - working-directory: esports-quant/frontend
+        run: bun run typecheck && bun run build
+      - name: Stage packaged app for smoke test
+        run: |
+          printf 'Esports Quant 0.3.6. 144 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed. Extract this artifact once; START_WINDOWS.bat is at the package root. Python dependencies are installed automatically into .venv on first launch.\n' > QA.txt
+          mkdir -p "$RUNNER_TEMP/quant-package/frontend"
+          cp -a esports_quant tests START_WINDOWS.bat START_FOUNDATION_WINDOWS.bat START_LEGACY_WINDOWS.bat START_LINUX.sh BUILD_UI_WINDOWS.bat SETUP_PYTHON_WINDOWS.bat config.json requirements.txt requirements-foundation.txt README.md QA.txt "$RUNNER_TEMP/quant-package/"
+          cp -a frontend/out "$RUNNER_TEMP/quant-package/frontend/"
+          find "$RUNNER_TEMP/quant-package" -type d -name __pycache__ -prune -exec rm -rf {} +
+          find "$RUNNER_TEMP/quant-package" -type f -name '*.pyc' -delete
+      - name: Smoke test exported frontend
+        run: |
+          test -f "$RUNNER_TEMP/quant-package/frontend/out/index.html"
+          test -f "$RUNNER_TEMP/quant-package/SETUP_PYTHON_WINDOWS.bat"
+          cd "$RUNNER_TEMP/quant-package"
+          python -m esports_quant.webui --no-browser --port 8765 > /tmp/quant-server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8765/api/state >/tmp/quant-state.json && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8765/ >/tmp/quant-index.html
+          grep -q '_next/static' /tmp/quant-index.html
+          curl -fsS 'http://127.0.0.1:8765/legacy?embedded=1' >/dev/null
+          npm install --prefix "$RUNNER_TEMP/quant-smoke" --no-audit --no-fund playwright
+          "$RUNNER_TEMP/quant-smoke/node_modules/.bin/playwright" install --with-deps chromium
+          cat > "$RUNNER_TEMP/quant-smoke/smoke.cjs" <<'EOF'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            const page=await browser.newPage({viewport:{width:1600,height:1000}});
+            const errors=[];page.on('pageerror', e=>errors.push(String(e)));
+            await page.goto('http://127.0.0.1:8765/',{waitUntil:'networkidle'});
+            await page.getByLabel('Длительность, с',{exact:true}).waitFor();
+            if(await page.getByLabel('Длительность, с',{exact:true}).inputValue()!=='1200')throw Error('Default duration must be 20 minutes');
+            await page.evaluate(()=>localStorage.setItem('quant-settings-v2',JSON.stringify({seconds:300})));
+            await page.reload({waitUntil:'networkidle'});
+            if(await page.getByLabel('Длительность, с',{exact:true}).inputValue()!=='1200')throw Error('Legacy five-minute preference was not migrated');
+            await page.getByText('Рыночная оценка',{exact:true}).waitFor();
+            await page.getByText('Контроль источника данных',{exact:true}).waitFor();
+            await page.getByText('Качество модели',{exact:true}).waitFor();
+            await page.getByLabel('Рабочий банк, $',{exact:true}).waitFor();
+            async function assertGeometry(p, tag){
+              const data=await p.locator('#quick-launch').evaluate(card=>{
+                const cr=card.getBoundingClientRect(),scroll=document.querySelector('[data-testid="workspace-scroll"]'),sr=scroll.getBoundingClientRect();
+                const controls=[...card.querySelectorAll('input,select,button,a')].filter(e=>e.getClientRects().length);
+                return {card:{w:cr.width,h:cr.height},cardScroll:card.scrollHeight,cardClient:card.clientHeight,scroll:{w:scroll.clientWidth,sw:scroll.scrollWidth,h:scroll.clientHeight,sh:scroll.scrollHeight},bad:controls.filter(e=>{const r=e.getBoundingClientRect();return r.width<12||r.height<12||r.top<cr.top-1||r.bottom>cr.bottom+1||r.left<cr.left-1||r.right>cr.right+1||r.left<sr.left-1||r.right>sr.right+1;}).map(e=>e.getAttribute('aria-label')||e.textContent),count:controls.length};
+              });
+              if(data.card.h<180||data.cardScroll>data.cardClient+2||data.bad.length||data.count<10||data.scroll.sw>data.scroll.w+2||data.scroll.sh<=data.scroll.h)throw Error(tag+' clipped layout '+JSON.stringify(data));
+              await p.getByRole('button',{name:'Авто · запуск',exact:true}).click({trial:true});
+              await p.locator('#quick-launch').scrollIntoViewIfNeeded();
+              await p.screenshot({path:process.env.RUNNER_TEMP+'/quant-layout-'+tag+'.png',fullPage:false});
+            }
+            for(const [w,h] of [[1728,900],[1366,768],[1024,768],[390,844]]){
+              await page.setViewportSize({width:w,height:h});
+              await page.getByLabel('Размер позиции',{exact:true}).selectOption('score');
+              await page.getByLabel('FDM эксперимент',{exact:true}).check();
+              for(const theme of ['dark','light','color']){
+                await page.getByLabel('Цветовая тема',{exact:true}).selectOption(theme);
+                await assertGeometry(page,w+'-'+theme);
+              }
+            }
+            await page.setViewportSize({width:1600,height:1000});
+            await page.getByLabel('Цветовая тема',{exact:true}).selectOption('dark');
+
+            await page.getByLabel('Рабочий банк, $',{exact:true}).fill('321');
+            await page.getByLabel('Размер позиции',{exact:true}).selectOption('score');
+            await page.getByLabel('Минимум позиции, $',{exact:true}).fill('2');
+            await page.getByLabel('Максимум позиции, $',{exact:true}).fill('7');
+            await page.getByLabel('Макс. спред, ¢',{exact:true}).fill('4.2');
+            await page.getByLabel('Режим торговли',{exact:true}).selectOption('demo');
+            await page.getByLabel('Длительность, с',{exact:true}).fill('12');
+            await page.getByLabel('FDM эксперимент',{exact:true}).check();
+            await page.getByLabel('Модель FDM',{exact:true}).selectOption('high');
+            const started=page.waitForResponse(r=>r.url().endsWith('/api/start')&&r.request().method()==='POST');
+            await page.getByRole('button',{name:'Авто · запуск',exact:true}).click();
+            const response=await started;
+            if(!response.ok())throw Error(await response.text());
+            const request=response.request().postDataJSON();
+            if(request.config.bank!==321||request.config.stake_min!==2||request.config.stake_max!==7||Math.abs(request.config.max_spread-0.042)>1e-9||request.config.fdm_model!=='high'||request.policy.strategy!=='fdm'||request.mode!=='demo')throw Error('Incorrect FDM quick payload '+JSON.stringify(request));
+            await page.waitForFunction(async()=>{const s=await (await fetch('/api/state')).json();return s.status==='finished'&&s.config.bank===321&&s.report.fdm_model==='high'});
+            await page.waitForFunction(()=>!document.querySelector('#quick-launch fieldset').disabled);
+            await page.getByLabel('FDM эксперимент',{exact:true}).uncheck();
+            await page.getByLabel('Размер позиции',{exact:true}).selectOption('fixed');
+            await page.getByLabel('Сумма позиции, $',{exact:true}).fill('5');
+            const baseStarted=page.waitForResponse(r=>r.url().endsWith('/api/start')&&r.request().method()==='POST');
+            await page.getByRole('button',{name:'Авто · запуск',exact:true}).click();
+            const baseResponse=await baseStarted;
+            if(!baseResponse.ok())throw Error(await baseResponse.text());
+            if(baseResponse.request().postDataJSON().policy.strategy!=='all'||baseResponse.request().postDataJSON().config.stake!==5)throw Error('Incorrect basic quick payload');
+            await page.waitForFunction(async()=>{const s=await (await fetch('/api/state')).json();return s.status==='finished'&&s.policy.strategy==='all'});
+
+            await page.getByText('Итоги событий',{exact:true}).waitFor();
+            await page.screenshot({path:process.env.RUNNER_TEMP+'/quant-ui.png',fullPage:true});
+            await page.getByRole('button',{name:/Все итоги/}).click();
+            await page.getByRole('dialog').waitFor();
+            await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+            await page.evaluate(()=>localStorage.setItem('quant-settings-v2',JSON.stringify({seconds:300})));
+            await page.getByText('Настроить / Авто',{exact:true}).click();
+            const legacy=page.frameLocator('iframe');
+            await legacy.locator('#autoStart').waitFor();
+            if(await legacy.locator('#seconds').inputValue()!=='1200')throw Error('Legacy dashboard did not migrate the five-minute default');
+            if(errors.length)throw Error(errors.join('\n'));
+            await browser.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          EOF
+          node "$RUNNER_TEMP/quant-smoke/smoke.cjs"
+      - name: Package verified app
+        run: |
+          printf 'Esports Quant 0.3.6. 144 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed.\n' > "$RUNNER_TEMP/quant-package/QA.txt"
+          find "$RUNNER_TEMP/quant-package" -type d -name __pycache__ -prune -exec rm -rf {} +
+          find "$RUNNER_TEMP/quant-package" -type f -name '*.pyc' -delete
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Esports-Quant-0.3.6
+          path: ${{ runner.temp }}/quant-package/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Esports-Quant-visual-QA-0.3.6
+          path: |
+            ${{ runner.temp }}/quant-ui.png
+            ${{ runner.temp }}/quant-layout-*.png
+          if-no-files-found: error
+          retention-days: 30

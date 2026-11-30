@@ -1,0 +1,10 @@
+Esports Quant 0.3.6 — source and package validation
+144/144 Python unit tests expected in GitHub Actions.
+Next.js dependency-aware typecheck and production static build are checked in CI.
+Packaged-runtime Chromium smoke tests verify the 20-minute default, migration of old 300-second settings in both native and legacy dashboards, and the live data/model diagnostics panels.
+The dashboard API and CLI live command both default to 1200 seconds (20 minutes).
+CLOB application PING runs every 9 seconds; 30-second inbound-silence watchdog forces reconnect with jittered exponential backoff. Every reconnect resubscribes and receives fresh book snapshots.
+Gamma resolution reconciliation runs every 30 seconds and settles only closed binary markets with exact matching token IDs and unambiguous 1/0 outcome prices.
+Incomplete Gamma catalogues are rejected; the last known active catalogue is preserved until a complete scan succeeds.
+139 previous Python tests plus five new regression tests for duration defaults, silent-socket recovery, partial discovery, Gamma settlement reconciliation and feed-health reporting.
+PAPER ONLY. The hybrid learner remains shadow-only and does not submit orders. It learns from paired CLOB books, not in-game telemetry. Positive EV and profitability have not been established.

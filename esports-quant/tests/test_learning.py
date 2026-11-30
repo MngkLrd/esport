@@ -67,6 +67,8 @@ class OnlineLearnerTests(unittest.TestCase):
         learner.gap()
         books = {"a": make_book(.62, 10), "b": make_book(.38, 10)}
         self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 10, 5))
+        books = {"a": make_book(.63, 15), "b": make_book(.37, 15)}
+        self.assertIsNone(learner.observe("condition", ["a", "b"], markets, books, 15, 5))
         books = {"a": make_book(.64, 20), "b": make_book(.36, 20)}
         self.assertIsNotNone(learner.observe("condition", ["a", "b"], markets, books, 20, 5))
 
@@ -144,7 +146,9 @@ class OnlineLearnerTests(unittest.TestCase):
         }
         books = {"a": make_book(.60, 0), "b": make_book(.40, 0)}
         learner.observe("condition", ["a", "b"], markets, books, 0, 5)
-        books = {"a": make_book(.62, 10), "b": make_book(.38, 10)}
+        books = {"a": make_book(.62, 5), "b": make_book(.38, 5)}
+        learner.observe("condition", ["a", "b"], markets, books, 5, 5)
+        books = {"a": make_book(.64, 10), "b": make_book(.36, 10)}
         learner.observe("condition", ["a", "b"], markets, books, 10, 5)
         restored = learner.restored_markets()
         self.assertEqual({x["asset"] for x in restored}, {"a", "b"})

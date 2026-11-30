@@ -1,6 +1,6 @@
 """Independent combinatorial and decimal oracles; no network or private orders."""
 import unittest, math, random
-from decimal import Decimal as D
+from decimal import Decimal as D, ROUND_HALF_UP
 from esports_quant.core import Book, Config, Engine, Market, walk
 from esports_quant.feed import Decoder
 from esports_quant.mathmodels import mr12
@@ -11,11 +11,14 @@ class IndependentMath(unittest.TestCase):
         book=Book({.34:50,.33:100,.32:150},{.35:100},1,1,True)
         asks=Book({.29:100},{.30:50,.31:100,.32:150},1,1,True)
         def oracle(rows,side):
-            value=cost= D(0)
+            value=cost=D(0)
             for p,n in rows:
                 p,n=D(str(p)),D(n)
-                f=n*(D('.05')*p*(1-p)+D('.002'))
-                value+=n*p; cost+=f
+                raw=n*D('.05')*p*(1-p)
+                commission=raw.quantize(D('.00001'),rounding=ROUND_HALF_UP)
+                if commission<D('.00001'): commission=D(0)
+                slip=n*D('.002')
+                value+=n*p; cost+=commission+slip
             return float(value+cost if side=='buy' else value-cost),float(cost)
         for b,side,rows,kwargs in [(asks,'buy',[(.30,50),(.31,100),(.32,150)],{'budget':100}), (book,'sell',[(.34,50),(.33,100),(.32,150)],{'qty':300})]:
             qty,cash,expenses=walk(b,side,.05,c,**kwargs)
@@ -27,7 +30,9 @@ class IndependentMath(unittest.TestCase):
         b=Book({.49:100},{.50:100},1,1,True); p.enter('a',b,1,'test'); e.update('a',b,1)
         cost=D(5); unit=D('.5')+D('.05')*D('.5')*D('.5')+D('.002'); q=cost/unit
         p.exit('a',2,'test'); e.update('a',Book({.55:2},{.56:100},2,2,True),2)
-        proceeds=D(2)*(D('.55')-D('.05')*D('.55')*D('.45')-D('.002'))
+        commission=(D(2)*D('.05')*D('.55')*D('.45')).quantize(D('.00001'),rounding=ROUND_HALF_UP)
+        if commission<D('.00001'): commission=D(0)
+        proceeds=D(2)*D('.55')-commission-D(2)*D('.002')
         self.assertAlmostEqual(p.pos['a'].cost,float(cost*(q-2)/q),places=10)
         e.resolve('m','a',3)
         self.assertAlmostEqual(p.cash,float(D(95)+proceeds+q-2),places=10)
@@ -45,6 +50,12 @@ class IndependentMath(unittest.TestCase):
                     win=sum(math.comb(n-1+k,k)*q**n*r**k for k in range(12-b))
                     tied=math.comb(24-a-b,12-a)*q**(12-a)*r**(12-b)
                     self.assertAlmostEqual(mr12(a,b,q),win+tied*ot,places=12)
+    def test_fee_precision_and_minimum(self):
+        from esports_quant.core import fee
+        self.assertAlmostEqual(fee(1,.5,.05),.0125)
+        self.assertEqual(fee(.001,.5,.05),.00001)
+        self.assertEqual(fee(.0001,.5,.05),0.)
+
     def test_invalid_mr12(self):
         for a,b,q in [(1.2,2,.5),(True,1,.5),(0,0,float('nan')),(13,13,.5)]:
             with self.assertRaises(ValueError): mr12(a,b,q)

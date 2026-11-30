@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field, asdict
 from collections import deque, defaultdict
 import math, statistics, time
+from decimal import Decimal, ROUND_HALF_UP
 from .recovery import features as recovery_features, evaluate as recovery_evaluate, PROFILES
 
 EPS=1e-8
@@ -18,8 +19,10 @@ def validate_policy(policy,events=None):
     return {"strategy":default,"events":None if allowed is None else sorted(set(allowed)),"overrides":dict(overrides)}
 
 def fee(q,p,rate):
-    """Continuous fee estimate; exchange per-match rounding is not modeled."""
-    return q*rate*p*(1-p)
+    """Polymarket taker fee in USDC, rounded half-up to 5 decimals; sub-cent-unit fees round to zero."""
+    raw=Decimal(str(q))*Decimal(str(rate))*Decimal(str(p))*(Decimal(1)-Decimal(str(p)))
+    rounded=raw.quantize(Decimal('0.00001'),rounding=ROUND_HALF_UP)
+    return float(rounded) if rounded>=Decimal('0.00001') else 0.
 
 def levels(rows):
     out={}
@@ -122,13 +125,25 @@ def walk(book,side,rate,cfg,*,budget=0,qty=0,limit=None,consume=None):
     filled=cash=fees=0.; consumed=consume if consume is not None else {}
     for p in sorted(d,reverse=side=='sell'):
         if limit is not None and (p>limit+EPS if side=='buy' else p<limit-EPS): break
-        unit_fee=fee(1,p,rate)+cfg.slippage
-        unit=p+unit_fee if side=='buy' else p-unit_fee
+        unit=p+rate*p*(1-p)+cfg.slippage if side=='buy' else p-rate*p*(1-p)-cfg.slippage
         if unit<=0: continue
         avail=max(0,d[p]*cfg.depth_haircut-consumed.get((side,p),0))
-        n=min(avail, max(0,(budget-cash)/unit) if side=='buy' else max(0,qty-filled))
+        remaining=max(0,budget-cash) if side=='buy' else max(0,qty-filled)
+        n=min(avail,remaining/unit) if side=='buy' else min(avail,remaining)
         if n<=EPS: continue
-        filled+=n; cash+=n*unit; fees+=n*unit_fee
+        commission=fee(n,p,rate); slip=n*cfg.slippage
+        if side=='buy':
+            total=n*p+commission+slip
+            # Rounding can move the total a few micro-USDC above the cash budget.
+            for _ in range(4):
+                if total<=remaining+EPS: break
+                n=max(0.,n-(total-remaining)/(p+rate*p*(1-p)+cfg.slippage)-1e-12)
+                commission=fee(n,p,rate); slip=n*cfg.slippage; total=n*p+commission+slip
+            if n<=EPS: continue
+            cash+=total; fees+=commission+slip
+        else:
+            cash+=n*p-commission-slip; fees+=commission+slip
+        filled+=n
         if consume is not None: consume[(side,p)]=consumed.get((side,p),0)+n
         if (budget-cash if side=='buy' else qty-filled)<=EPS: break
     return filled,cash,fees

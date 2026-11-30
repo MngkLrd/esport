@@ -46,9 +46,11 @@ class FrontendDelivery(unittest.TestCase):
    handle({'type':'book','asset':'a','t':time.time(),'bids':[[.49,100]],'asks':[[.51,100]]})
    handle({'type':'feed_status','t':time.time(),'status':'session_finished','connected':False,
            'reconnects':1,'last_book_at':time.time(),'reconciled_resolutions':1})
-  with patch('esports_quant.webui.discover',return_value=markets),patch('esports_quant.webui.stream',fake_stream):
-   self.app.start({'mode':'live','seconds':10,'games':['CS2']})
-   state=self.wait()
+  with tempfile.TemporaryDirectory() as d,patch('esports_quant.webui.discover',return_value=markets),patch('esports_quant.webui.stream',fake_stream):
+   app=Dashboard(Path(d)/'runs')
+   app.start({'mode':'live','seconds':10,'games':['CS2']})
+   app.thread.join(5)
+   state=app.snapshot()
   self.assertEqual(state['feed_health']['status'],'session_finished')
   self.assertEqual(state['feed_health']['reconnects'],1)
   self.assertEqual(state['feed_health']['reconciled_resolutions'],1)

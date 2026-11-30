@@ -1066,7 +1066,7 @@ class OnlineLearner:
             probe.fit(x_train, y_train)
             classes = list(probe.classes_)
             positive_index = classes.index(1)
-            predicted = probe.predict_proba(x_valid)[:, positive_index]
+            predicted = np.asarray(probe.predict_proba(x_valid), dtype=np.float64)[:, positive_index]
             model_brier = float(np.mean((predicted - y_valid) ** 2))
             market_prices = []
             market_labels = []

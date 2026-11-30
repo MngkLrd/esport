@@ -4,6 +4,7 @@ from collections import deque, defaultdict
 import math, statistics, time
 from decimal import Decimal, ROUND_HALF_UP
 from .recovery import features as recovery_features, evaluate as recovery_evaluate, PROFILES
+from .learning import OnlineLearner
 
 EPS=1e-8
 STRATEGIES=('momentum','reversal','imbalance')
@@ -423,9 +424,9 @@ class Portfolio:
 
 class Engine:
     """Each strategy sees the same tape with independent counterfactual capital/depth."""
-    def __init__(self,markets,cfg,emit=lambda _:None,*,portfolio_mode='compare',policy=None):
+    def __init__(self,markets,cfg,emit=lambda _:None,*,portfolio_mode='compare',policy=None,learner=None):
         if portfolio_mode not in ('shared','compare'): raise ValueError('Invalid portfolio mode')
-        self.portfolio_mode=portfolio_mode
+        self.portfolio_mode=portfolio_mode; self.learner=learner
         self.markets={m.asset:m for m in markets}; self.cfg=cfg; self.books={}; self.hist=defaultdict(deque); self.emit=emit; self.t=0.; self.resolved=set(); self.timings=[]; self.resolution_winners={}; self.initial_mid={}; self.reference_favorite={}; self.market_assets=defaultdict(list); self.recovery_stats=defaultdict(int); self.rank_candidates={}; self.rank_deadline=None; self.rank_stats=defaultdict(int)
         for a,m in self.markets.items(): self.market_assets[m.market].append(a)
         self.portfolios=[Portfolio(n,cfg,self.markets,emit) for n in (RESEARCH_STRATEGIES if portfolio_mode=='compare' and policy and ('fdm' in [policy.get('strategy'),*policy.get('overrides',{}).values()]) else STRATEGIES if portfolio_mode=='compare' else ('shared',))]
@@ -494,6 +495,7 @@ class Engine:
     def invalidate(self,t):
         if not math.isfinite(t) or t<self.t: return
         self.t=t; self.books.clear(); self.hist.clear(); self.clear_ranking()
+        if self.learner is not None: self.learner.gap()
         # Abandon unexecuted entries on data gap; keep all positions/exits.
         for p in self.portfolios:
             p.last_depth.clear()
@@ -567,7 +569,12 @@ class Engine:
         start=time.perf_counter_ns(); c=self.cfg
         # Finish the prior observation window before ingesting a later update.
         if c.rank_window and self.rank_deadline is not None and t>self.rank_deadline+EPS: self.tick(t)
-        self.t=t; self.books[a]=b; h=self.hist[a]; mid=b.mid()
+        self.t=t; self.books[a]=b
+        if self.learner is not None and self.learner.enabled:
+            market=self.markets[a].market
+            observed=self.learner.observe(market,self.market_assets[market],self.markets,self.books,t,c.stale)
+            if observed is not None: self.emit({'type':'learning_observation','t':t,**observed})
+        h=self.hist[a]; mid=b.mid()
         if c.rank_window:
             for p in self.portfolios: self.rank_candidates.pop((p.name,a),None)
         if mid is not None and b.fresh(t,c.stale):
@@ -638,6 +645,10 @@ class Engine:
             return
         if winner not in assets: self.emit({'type':'ambiguous_resolution','t':t,'market':market}); return
         self.resolution_winners[market]=winner
+        if self.learner is not None:
+            learned=self.learner.resolve(market,winner,assets,t)
+            if learned.get('status') not in ('disabled',):
+                self.emit({'type':'learning_update','t':t,**learned})
         for key in list(self.rank_candidates):
             if key[1] in assets: self.rank_candidates.pop(key); self.rank_stats['discarded']+=1
         for a in assets:
@@ -646,4 +657,4 @@ class Engine:
         self.tick(t)
     def report(self):
         ts=sorted(self.timings)
-        return {'mode':'PAPER_ONLY','fdm_model':self.cfg.fdm_model,'recovery_stats':dict(self.recovery_stats),'ranking':{'window_s':self.cfg.rank_window,'reserve_fraction':self.cfg.rank_reserve,'high_threshold':self.cfg.rank_high,'queued':len(self.rank_candidates),**self.rank_stats},'portfolio_mode':self.portfolio_mode,'policy':self.policy,'markets':len(self.subscribed),'unique_markets':len({self.markets[a].market for a in self.subscribed}),'catalog':{'observed_events':len({m.event for m in self.markets.values()}),'observed_markets':len(self.market_assets),'observed_tokens':len(self.markets),'eligible_tokens':len(self.entry_assets-self.resolved),'retained_tokens':len(self.subscribed-self.entry_assets),**self.catalog_stats},'last_time':self.t,'processing_ms_p95':ts[math.ceil(.95*len(ts))-1] if ts else None,'strategies':[p.summary(self.books,self.t) for p in self.portfolios]}
+        return {'mode':'PAPER_ONLY','fdm_model':self.cfg.fdm_model,'recovery_stats':dict(self.recovery_stats),'ranking':{'window_s':self.cfg.rank_window,'reserve_fraction':self.cfg.rank_reserve,'high_threshold':self.cfg.rank_high,'queued':len(self.rank_candidates),**self.rank_stats},'portfolio_mode':self.portfolio_mode,'policy':self.policy,'markets':len(self.subscribed),'unique_markets':len({self.markets[a].market for a in self.subscribed}),'catalog':{'observed_events':len({m.event for m in self.markets.values()}),'observed_markets':len(self.market_assets),'observed_tokens':len(self.markets),'eligible_tokens':len(self.entry_assets-self.resolved),'retained_tokens':len(self.subscribed-self.entry_assets),**self.catalog_stats},'last_time':self.t,'processing_ms_p95':ts[math.ceil(.95*len(ts))-1] if ts else None,'learning':self.learner.report() if self.learner is not None else {'enabled':False,'status':'not_attached'},'strategies':[p.summary(self.books,self.t) for p in self.portfolios]}

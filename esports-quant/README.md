@@ -1,6 +1,6 @@
-# Esports Quant 0.2.10 — native Efferd runtime package
+# Esports Quant 0.2.11 — online learning research build
 
-**This package includes a derivative of the purchased Efferd template.** The original template license was not included in the supplied archive; use and redistribution remain subject to the license purchased by the user. Version 0.2.10 updates risk controls, execution diagnostics and achievable take-profit logic. This remains a paper-only price-action research engine, not a calibrated sports outcome model.
+**This package includes a derivative of the purchased Efferd template.** The original template license was not included in the supplied archive; use and redistribution remain subject to the license purchased by the user. Version 0.2.11 adds a persistent online logistic learner in shadow mode. It learns from one pre-result order-book snapshot per market and confirmed live market resolutions. It does not place orders or claim a validated trading edge.
 
 ## Windows
 - Existing Python 3.12 and requirements remain necessary.
@@ -9,7 +9,7 @@
 - START_LEGACY_WINDOWS.bat explicitly opens the previous dashboard, not the native template.
 
 ## Current integration scope
-The current signal engine uses CLOB order-book prices and depth only. It does not yet ingest live scores, rounds/maps, HLTV statistics, team form or other independent match-state features. Momentum, Reversal, Imbalance and FDM outputs are heuristic indices, not calibrated win probabilities or proven positive expected value.
+The current signal engine and learner use CLOB order-book prices and depth only. The learner captures one paired-market snapshot after 15 seconds of continuous observation, predicts the first-listed outcome, and updates only after a confirmed live market resolution. It uses online logistic regression with the market-price logit as its baseline, persists weights and pending samples in `runs/learning_model.json`, and reports prequential Brier/log-loss against the market baseline. Demo and replay outcomes are excluded from training. The model remains shadow-only and cannot place or size orders. No live scores, rounds/maps, HLTV statistics or team-form feeds are connected. Momentum, Reversal, Imbalance and FDM remain heuristic indices, not calibrated probabilities.
 Original Efferd Next.js/shadcn/Radix/Recharts app shell, area, pie, stacked bars and line charts are used directly, with actual /api/state data. The overview includes the original chart tooltips, delta indicators, gradients and component animations. Light/dark preserve original tokens; color uses a custom violet/teal/pink/amber palette. The event results dialog is implemented with Radix, shows the last 200 confirmed market results. No sample support dashboard figures are rendered. Secondary pages (launch, event controls, settings, reports) currently embed the complete legacy UI on the same origin; the next step is a native port of these controls. No simulation algorithms are implemented in React.
 
 The Python web server serves static export assets at /_next/ and old controls at /legacy. There is no separate API server, proxy, CORS or public binding. Local access checks retained.
@@ -18,7 +18,7 @@ The Python web server serves static export assets at /_next/ and old controls at
 The branch esports-quant-efferd-ui is built by .github/workflows/quant-efferd-build.yml. The Esports-Quant-0.2.10 artifact contains the runtime package files directly at the ZIP root, including START_WINDOWS.bat; extract it once and launch from that folder. Browser screenshots are uploaded separately as Esports-Quant-visual-QA-0.2.10.
 
 ## Validation and limitations
-- 118 Python tests passed, including independent math/accounting checks, stale-position risk guards, delayed execution checks and binary-upside take-profit tests.
+- Python unit tests, including online learning, persistence, prequential scoring, duplicate-result protection and demo/replay isolation, pass in CI.
 - Next.js dependency-aware typecheck and production static build passed.
 - Local HTTP smoke test and Chromium browser checks passed at 1728×900, 1366×768, 1024×768 and 390×844 in all three themes.
 - The downloadable runtime artifact includes START_WINDOWS.bat at its root and is ready to extract and run.

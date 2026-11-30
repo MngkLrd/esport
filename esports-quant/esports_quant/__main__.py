@@ -3,6 +3,7 @@ from dataclasses import asdict
 from .core import Market, Config, Engine, Book
 from .feed import discover,stream,GAMES,ESPORTS
 from .tracking import Tracker, MODES
+from .learning import OnlineLearner
 
 def write(f,x): f.write(json.dumps(x,ensure_ascii=False,allow_nan=False)+'\n')
 def run_record(e,r):
@@ -64,7 +65,8 @@ def main():
     print(f'PAPER ONLY | {len(ms)} outcome tokens | {path}',flush=True)
     opts={'portfolio_mode':meta.get('portfolio_mode','compare'),'policy':meta.get('policy')} if args.mode=='replay' else {}
     tracking=args.tracking or ('compact' if args.mode=='live' else 'full')
-    e=Engine(ms,cfg,**opts); tracker=Tracker(path,tracking,{'type':'meta','markets':[asdict(m) for m in ms],'config':asdict(cfg),'source':args.mode,'portfolio_mode':e.portfolio_mode,'policy':e.policy})
+    learner=OnlineLearner(pathlib.Path(args.out)/'learning_model.json',enabled=(args.mode=='live'))
+    e=Engine(ms,cfg,learner=learner,**opts); tracker=Tracker(path,tracking,{'type':'meta','markets':[asdict(m) for m in ms],'config':asdict(cfg),'source':args.mode,'portfolio_mode':e.portfolio_mode,'policy':e.policy,'learning':learner.report()})
     e.emit=tracker.event
     for p in e.portfolios: p.emit=tracker.event
     started=time.monotonic(); counts={'book_updates':0,'feed_gaps':0}; status='finished'

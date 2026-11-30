@@ -9,6 +9,7 @@ from .core import Config, Engine, validate_policy
 from .feed import discover, stream, GAMES
 from .__main__ import demo, run_record
 from .tracking import Tracker, MODES, atomic_report
+from .learning import OnlineLearner
 
 def trade_row(event, market, mode):
     """Only executed paper fills and settlements, never order requests."""
@@ -93,14 +94,15 @@ class Dashboard:
             known={m.event for m in ms}; missing=set(policy['events'] or [])-known
             policy=validate_policy({'strategy':policy['strategy'],'events':None if policy['events'] is None else list(set(policy['events'])&known),'overrides':{k:v for k,v in policy['overrides'].items() if k in known}},known)
             if policy['events']==[]: raise RuntimeError('Выбранные события больше не доступны. Обновите список.')
-            tracker=Tracker(path,tracking,{'type':'meta','markets':[asdict(m) for m in ms],'config':asdict(cfg),'source':mode,'portfolio_mode':portfolio_mode,'policy':policy})
+            learner=OnlineLearner(self.root/'learning_model.json',enabled=(mode=='live'))
+            tracker=Tracker(path,tracking,{'type':'meta','markets':[asdict(m) for m in ms],'config':asdict(cfg),'source':mode,'portfolio_mode':portfolio_mode,'policy':policy,'learning':learner.report()})
             def emit(x):
                 tracker.event(x)
                 row=trade_row(x,e.markets.get(x.get('asset')) if e is not None else None,mode)
                 with self.lock:
                     self.state['events']=(self.state['events']+[x])[-100:]
                     if row is not None: self.state['trades']=(self.state['trades']+[row])[-100:]
-            e=Engine(ms,cfg,emit,portfolio_mode=portfolio_mode,policy=policy)
+            e=Engine(ms,cfg,emit,portfolio_mode=portfolio_mode,policy=policy,learner=learner)
             if initial_error:
                 r={'type':'scan_error','t':time.time(),'error':initial_error}; tracker.record(r); run_record(e,r)
             with self.lock:

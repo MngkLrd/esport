@@ -950,6 +950,7 @@ class OnlineLearner:
                 "market_probability": snapshot["market_probability"],
                 "prediction": snapshot["prediction"],
                 "raw_prediction": snapshot["raw_prediction"],
+                "disagreement": snapshot["disagreement"],
                 "expert_predictions": snapshot["expert_predictions"],
                 "t": snapshot["t"],
             } for snapshot in snapshots],

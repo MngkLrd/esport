@@ -53,7 +53,7 @@ export function AppSidebar({ pathname }: { pathname?: string }) {
 				))}
 			</SidebarContent>
 			<SidebarFooter>
-				<div className="p-2 text-xs text-muted-foreground">PAPER ONLY · 0.2.9</div>
+				<div className="p-2 text-xs text-muted-foreground">PAPER ONLY · 0.3.6</div>
 				<SidebarMenu className="mt-2">
 					{footerNavLinks.map((item) => (
 						<SidebarMenuItem key={item.title}>

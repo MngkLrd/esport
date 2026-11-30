@@ -137,6 +137,8 @@ jobs:
       - name: Package verified app
         run: |
           printf 'Esports Quant 0.3.6. 144 Python tests, Next.js typecheck/build and packaged-runtime Chromium smoke tests passed.\n' > "$RUNNER_TEMP/quant-package/QA.txt"
+          find "$RUNNER_TEMP/quant-package" -type d -name __pycache__ -prune -exec rm -rf {} +
+          find "$RUNNER_TEMP/quant-package" -type f -name '*.pyc' -delete
       - uses: actions/upload-artifact@v4
         with:
           name: Esports-Quant-0.3.6

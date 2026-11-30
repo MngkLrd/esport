@@ -53,3 +53,40 @@ class CapitalFDM(unittest.TestCase):
     def test_invalid_parameters(self):
         for x in [{'sizing_mode':'unknown'},{'sizing_mode':'score','stake_min':20,'stake_max':10},{'fdm_attempts':1.5},{'fdm_finish':'unknown'}]:
             with self.assertRaises(ValueError): Config(**x)
+
+    def test_fdm_defaults_are_bounded_and_de_risk_after_each_attempt(self):
+        defaults=Config()
+        self.assertEqual(defaults.fdm_attempts,3)
+        self.assertEqual(defaults.fdm_finish,'first')
+        self.assertAlmostEqual(defaults.fdm_attempt_decay,.8)
+        with self.assertRaises(ValueError): Config(fdm_attempts=4)
+        with self.assertRaises(ValueError): Config(fdm_attempt_decay=0)
+        with self.assertRaises(ValueError): Config(fdm_attempt_decay=1.01)
+
+    def test_fdm_attempt_stake_decays_without_martingale(self):
+        e=self.engine(fdm_attempts=3,fdm_attempt_decay=.8,fdm_finish='continuous')
+        p=e.portfolios[0]; flat=self.book(1)
+        p.enter('a',flat,1,'fdm')
+        self.assertAlmostEqual(p.pending['a'].budget,10)
+        e.update('a',flat,1)
+        p.exit('a',2,'test'); e.update('a',self.book(2,.40,.41),2)
+        self.assertLess(p.fdm_pnl['m'],0)
+        p.enter('b',self.book(3),3,'fdm')
+        self.assertAlmostEqual(p.pending['b'].budget,8)
+        e.update('b',self.book(3),3)
+        p.exit('b',4,'test'); e.update('b',self.book(4,.40,.41),4)
+        p.enter('a',self.book(5),5,'fdm')
+        self.assertAlmostEqual(p.pending['a'].budget,6.4)
+
+    def test_fdm_attempt_limit_rejects_fourth_filled_entry(self):
+        e=self.engine(fdm_attempts=3); p=e.portfolios[0]
+        p.fdm_entries['m']=3
+        p.enter('a',self.book(1),1,'fdm')
+        self.assertNotIn('a',p.pending)
+        self.assertEqual(p.entry_filters['fdm_attempt_cap'],1)
+
+    def test_legacy_tape_config_preserves_old_fdm_semantics(self):
+        c=Config.from_record({'bank':100,'stake':5})
+        self.assertEqual(c.fdm_attempts,0)
+        self.assertEqual(c.fdm_finish,'continuous')
+        self.assertEqual(c.fdm_attempt_decay,1.0)

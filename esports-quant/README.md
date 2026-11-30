@@ -1,6 +1,6 @@
 # Esports Quant 0.2.10 — native Efferd source integration (not built)
 
-**This ZIP contains the original template source and private derivative. Do not publish it in a public GitHub repository.** The original template license was not included in the supplied archive; check your license before sharing. All virtual trading logic is unchanged from 0.2.6.
+**This ZIP contains the original template source and private derivative. Do not publish it in a public GitHub repository.** The original template license was not included in the supplied archive; check your license before sharing. Version 0.2.10 updates risk controls and execution diagnostics. This remains a paper-only price-action research engine, not a calibrated sports outcome model.
 
 ## Windows
 - Existing Python 3.12 and requirements remain necessary.
@@ -9,6 +9,7 @@
 - START_LEGACY_WINDOWS.bat explicitly opens the previous dashboard, not the native template.
 
 ## Current integration scope
+The current signal engine uses CLOB order-book prices and depth only. It does not yet ingest live scores, rounds/maps, HLTV statistics, team form or other independent match-state features. Momentum, Reversal, Imbalance and FDM outputs are heuristic indices, not calibrated win probabilities or proven positive expected value.
 Original Efferd Next.js/shadcn/Radix/Recharts app shell, area, pie, stacked bars and line charts are used directly, with actual /api/state data. The overview includes the original chart tooltips, delta indicators, gradients and component animations. Light/dark preserve original tokens; color uses a custom violet/teal/pink/amber palette. The event results dialog is implemented with Radix, shows the last 200 confirmed market results. No sample support dashboard figures are rendered. Secondary pages (launch, event controls, settings, reports) currently embed the complete legacy UI on the same origin; the next step is a native port of these controls. No simulation algorithms are implemented in React.
 
 The Python web server serves static export assets at /_next/ and old controls at /legacy. There is no separate API server, proxy, CORS or public binding. Local access checks retained.

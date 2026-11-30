@@ -6,7 +6,7 @@ MODES=('compact','full')
 EVENT_LIMIT=32*1024**2
 TAPE_LIMIT=256*1024**2
 INTERVAL=60
-FIELDS=('t','elapsed_s','strategy','cash','equity_market','equity_conservative','realized_pnl','expenses','commission','slippage_cost','entries','closed','wins','open_positions','pending','max_drawdown','unpriced_positions','halted','entry_rejects','book_updates','feed_gaps','observed_events','observed_markets','eligible_tokens','retained_tokens','refreshes','added_tokens','removed_tokens','errors')
+FIELDS=('t','elapsed_s','strategy','cash','equity_market','equity_conservative','risk_equity','data_guard','liquidation_gap','realized_pnl','expenses','commission','slippage_cost','entries','closed','wins','open_positions','pending','max_drawdown','unpriced_positions','halted','entry_rejects','book_updates','feed_gaps','observed_events','observed_markets','eligible_tokens','retained_tokens','refreshes','added_tokens','removed_tokens','errors')
 
 def atomic_report(path, report):
     p=Path(path); tmp=p.with_suffix('.tmp')

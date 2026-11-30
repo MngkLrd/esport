@@ -60,7 +60,7 @@ def main():
         if source_report.exists():
             info=json.loads(source_report.read_text(encoding='utf-8')).get('tracking',{})
             if info.get('mode')=='full' and not info.get('tape_complete',True): ap.error('Tape exceeded its recording limit; complete replay unavailable.')
-        f=open(args.tape,encoding='utf-8'); meta=json.loads(next(f)); cfg=Config(**meta['config']) if args.config is None and 'config' in meta else cfg; ms=[Market(**m) for m in meta['markets']]; records=(json.loads(line) for line in f)
+        f=open(args.tape,encoding='utf-8'); meta=json.loads(next(f)); cfg=Config.from_record(meta['config']) if args.config is None and 'config' in meta else cfg; ms=[Market(**m) for m in meta['markets']]; records=(json.loads(line) for line in f)
     path=pathlib.Path(args.out)/f'{args.mode}-{time.time_ns()}'; path.mkdir(parents=True)
     print(f'PAPER ONLY | {len(ms)} outcome tokens | {path}',flush=True)
     opts={'portfolio_mode':meta.get('portfolio_mode','compare'),'policy':meta.get('policy')} if args.mode=='replay' else {}

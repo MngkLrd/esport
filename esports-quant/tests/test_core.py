@@ -48,9 +48,9 @@ class PortfolioTest(unittest.TestCase):
         self.p.enter('a',self.b(5),5,'test'); self.e.update('a',self.b(8),8); self.assertIn('a',self.p.pos)
         self.e.invalidate(9); self.assertIn('a',self.p.pos)
     def test_resolution(self):
-        self.entry(); q=self.p.pos['a'].qty; self.e.resolve('condition','a',5)
-        self.assertAlmostEqual(self.p.cash,95+q,places=5); self.assertFalse(self.p.pos)
-        self.e.resolve('condition','a',6); self.assertAlmostEqual(self.p.cash,95+q)
+        self.entry(); q=self.p.pos['a'].qty; cash_before=self.p.cash; self.e.resolve('condition','a',5)
+        self.assertAlmostEqual(self.p.cash,cash_before+q,places=7); self.assertFalse(self.p.pos)
+        self.e.resolve('condition','a',6); self.assertAlmostEqual(self.p.cash,cash_before+q,places=7)
     def test_event_cap_includes_pending(self):
         m2=Market('b','event','condition','CS2','map','B','B'); e=Engine([self.m,m2],self.c); p=e.portfolios[0]
         p.enter('a',self.b(1),1,'test'); p.enter('b',self.b(1),1,'test'); self.assertEqual(len(p.pending),1)

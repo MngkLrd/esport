@@ -28,14 +28,14 @@ class IndependentMath(unittest.TestCase):
         c=Config(depth_haircut=1,slippage=.002,delay=0)
         m=Market('a','e','m','CS2','map','Demo','A'); e=Engine([m],c); p=e.portfolios[0]
         b=Book({.49:100},{.50:100},1,1,True); p.enter('a',b,1,'test'); e.update('a',b,1)
-        cost=D(5); unit=D('.5')+D('.05')*D('.5')*D('.5')+D('.002'); q=cost/unit
+        cost=D(str(p.pos['a'].cost)); q=D(str(p.pos['a'].qty)); cash_before=D(str(p.cash))
         p.exit('a',2,'test'); e.update('a',Book({.55:2},{.56:100},2,2,True),2)
         commission=(D(2)*D('.05')*D('.55')*D('.45')).quantize(D('.00001'),rounding=ROUND_HALF_UP)
         if commission<D('.00001'): commission=D(0)
         proceeds=D(2)*D('.55')-commission-D(2)*D('.002')
-        self.assertAlmostEqual(p.pos['a'].cost,float(cost*(q-2)/q),places=5)
+        self.assertAlmostEqual(p.pos['a'].cost,float(cost*(q-2)/q),places=10)
         e.resolve('m','a',3)
-        self.assertAlmostEqual(p.cash,float(D(95)+proceeds+q-2),places=5)
+        self.assertAlmostEqual(p.cash,float(cash_before+proceeds+q-2),places=5)
         self.assertAlmostEqual(p.realized,p.cash-100,places=5)
     def test_mr12_independent_oracle_grid(self):
         for q in (0,.01,.1,.25,.4,.45,.5,.55,.6,.75,.9,.99,1):

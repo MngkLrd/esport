@@ -141,7 +141,7 @@ FEATURES = tuple(
      "pair_mid_product", "pair_depth_ratio", "pair_spread_sum",
      "pair_imbalance_diff", "pair_micro_edge_diff", "pair_ofi_diff",
      "pair_return_diff_5", "pair_return_diff_15", "pair_volatility_ratio",
-     "pair_sync_gap", "market_age_log", "market_age_bucket"]
+     "pair_sync_gap", "observation_age_log", "observation_age_bucket"]
     + [f"{side}_{name}" for side in ("a", "b") for name in (
         "mid", "logit", "spread", "spread_relative", "micro_edge",
         "depth_imb_1", "depth_imb_3", "depth_imb_5", "depth_imb_10",
@@ -574,8 +574,8 @@ class OnlineLearner:
             "pair_micro_edge_diff": current["a_micro_edge"] - current["b_micro_edge"],
             "pair_ofi_diff": current["ofi_a"] - current["ofi_b"],
             "pair_sync_gap": abs(current["a_t"] - current["b_t"]) if "a_t" in current else 0.,
-            "market_age_log": math.log1p(max(0., market_age)),
-            "market_age_bucket": float(self_bucket := OnlineLearner._age_bucket(market_age)),
+            "observation_age_log": math.log1p(max(0., market_age)),
+            "observation_age_bucket": float(self_bucket := OnlineLearner._age_bucket(market_age)),
         })
 
         for side in ("a", "b"):
@@ -749,11 +749,16 @@ class OnlineLearner:
         row["a_t"], row["b_t"] = float(book_a.t), float(book_b.t)
         if rows and t < rows[-1]["t"]:
             return None
-        if rows and t == rows[-1]["t"]:
+        if rows and math.floor(t * 10.) == math.floor(rows[-1]["t"] * 10.):
+            # Aggregate book-flow deltas into 100 ms event-time buckets.
+            row["ofi_a"] += rows[-1]["ofi_a"]
+            row["ofi_b"] += rows[-1]["ofi_b"]
             rows[-1] = row
         else:
             rows.append(row)
         while rows and rows[0]["t"] < t - 120.:
+            rows.pop(0)
+        while len(rows) > 1201:
             rows.pop(0)
 
         age = max(0., t - record["first_seen"])
@@ -1072,13 +1077,13 @@ class OnlineLearner:
             market_weights = np.asarray(market_weights, dtype=np.float64)
             market_brier = float(np.average((market_prices - market_labels) ** 2, weights=market_weights))
             model_log = float(np.average(
-                [-_logloss(p, int(y)) for p, y in zip(predicted, y_valid)],
+                [_logloss(p, int(y)) for p, y in zip(predicted, y_valid)],
                 weights=w_valid,
-            ) * -1.)
+            ))
             market_log = float(np.average(
-                [-_logloss(p, int(y)) for p, y in zip(market_prices, market_labels)],
+                [_logloss(p, int(y)) for p, y in zip(market_prices, market_labels)],
                 weights=market_weights,
-            ) * -1.)
+            ))
 
             x_all, y_all, w_all, _ = self._flatten(records)
             full_data = lgb.Dataset(
@@ -1174,6 +1179,7 @@ class OnlineLearner:
             "label_source": "confirmed_live_market_resolution",
             "snapshot_policy": {
                 "cadence_seconds": "1/2/5/15/30 adaptive by market age",
+                "age_reference": "seconds_since_first_synchronized_observation",
                 "age_strata": list(AGE_BUCKETS[:-1]) + ["1800+"],
                 "max_snapshots_per_market": len(AGE_BUCKETS) * BUCKET_LIMIT,
                 "market_weight": 1.0,

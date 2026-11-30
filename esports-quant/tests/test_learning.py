@@ -80,6 +80,19 @@ class HybridLearnerTests(unittest.TestCase):
         self.assertIn("pair_depth_ratio", features)
         self.assertIn("a_micro_edge", features)
 
+    def test_recent_rows_are_bounded_by_100ms_buckets(self):
+        learner = OnlineLearner(enabled=True, observation_seconds=0)
+        markets = market_pair()
+        books = {"a": make_book(.60, 0), "b": make_book(.40, 0)}
+        for index in range(1001):
+            t = index / 100.
+            books["a"] = make_book(.60 + .00001 * index, t, depth=100 + index % 20)
+            books["b"] = make_book(.40 - .00001 * index, t, depth=120 + index % 20)
+            learner.observe("condition", ["a", "b"], markets, books, t, 5.)
+        rows = learner.pending["condition"]["recent_rows"]
+        self.assertLessEqual(len(rows), 121)
+        self.assertGreater(len(rows), 90)
+
     def test_order_flow_imbalance_responds_to_queue_changes(self):
         learner = OnlineLearner(enabled=True, observation_seconds=0)
         markets = market_pair()

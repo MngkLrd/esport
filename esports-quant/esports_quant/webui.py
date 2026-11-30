@@ -63,7 +63,7 @@ class Dashboard:
         if mode=='live':
             import importlib.util
             if importlib.util.find_spec('websockets') is None: raise ValueError('Для Live установите: python -m pip install -r requirements.txt')
-        cfg=Config(**data.get('config',{})); seconds=data.get('seconds',300); seed=data.get('seed',42)
+        cfg=Config(**data.get('config',{})); seconds=data.get('seconds',1200); seed=data.get('seed',42)
         tracking=data.get('tracking','full' if mode=='demo' else 'compact')
         if tracking not in MODES: raise ValueError('Invalid tracking mode')
         if type(seconds) is not int or not 1<=seconds<=(3600 if mode=='demo' else 172800) or type(seed) is not int or not 0<=seed<=2**32-1: raise ValueError('Invalid duration or seed')
@@ -184,7 +184,7 @@ class Dashboard:
                 except OSError as exc: failed=f'Не удалось сохранить отчёт: {exc}'; status='error'
             if tracker: tracker.close()
             with self.lock:
-                self.state.update(status=status,message=failed or ('Остановлено; открытые позиции сохранены в отчёте' if stop.is_set() else 'Сессия завершена; незакрытые позиции остаются в отчёте'),report=report,elapsed=time.monotonic()-started,tracking=report.get('tracking') if report else None,**counts)
+                self.state.update(status=status,message=failed or ('Остановлено; открытые позиции сохранены в отчёте' if stop.is_set() else f'Сессия завершена по таймеру ({seconds} с); незакрытые позиции остаются в отчёте'),report=report,elapsed=time.monotonic()-started,tracking=report.get('tracking') if report else None,**counts)
     def archive(self):
         rows=[]
         for p in sorted(self.root.glob('*/report.json'),key=lambda p:p.stat().st_mtime,reverse=True)[:100]:

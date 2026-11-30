@@ -245,6 +245,31 @@ class HybridLearnerTests(unittest.TestCase):
         self.assertEqual(third["tabpfn"], .8)
         self.assertEqual(fake.calls, 2)
 
+    def test_river_models_persist_and_reload(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "learning_model_v3.json"
+            learner = OnlineLearner(path, enabled=True)
+            for index in range(5):
+                market = f"river-market-{index}"
+                label = index % 2
+                learner.pending[market] = {
+                    "market": market, "asset_a": "a", "asset_b": "b",
+                    "event": f"event-{index}", "game": "CS2", "kind": "map",
+                    "market_a_meta": {"asset": "a"}, "market_b_meta": {"asset": "b"},
+                    "first_seen": float(index), "last_sample_at": float(index),
+                    "bucket_counts": {}, "recent_rows": [],
+                    "snapshots": [synthetic_snapshot(label, index)],
+                }
+                result = learner.resolve(market, "a" if label else "b", ["a", "b"], index + 1.)
+                self.assertEqual(result["status"], "trained")
+            river_path = Path(root) / "learning_river_v3.pkl"
+            self.assertTrue(river_path.is_file())
+            restored = OnlineLearner(path, enabled=True)
+            self.assertEqual(restored.samples, 5)
+            self.assertEqual(len(restored._seen), 5)
+            self.assertIsNotNone(restored.arf)
+            self.assertIsNotNone(restored.hat)
+
     def test_tabpfn_market_training_rows_are_balanced_early_and_late(self):
         records = []
         for index in range(5):

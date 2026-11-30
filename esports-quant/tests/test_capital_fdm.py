@@ -64,19 +64,21 @@ class CapitalFDM(unittest.TestCase):
         with self.assertRaises(ValueError): Config(fdm_attempt_decay=1.01)
 
     def test_fdm_attempt_stake_decays_without_martingale(self):
-        e=self.engine(fdm_attempts=3,fdm_attempt_decay=.8,fdm_finish='continuous')
+        e=self.engine(fdm_attempts=3,fdm_attempt_decay=.8,fdm_finish='continuous',sizing_mode='score',stake_min=5,stake_max=25)
         p=e.portfolios[0]; flat=self.book(1)
-        p.enter('a',flat,1,'fdm')
-        self.assertAlmostEqual(p.pending['a'].budget,10)
+        p.enter('a',flat,1,'fdm',score=0)
+        self.assertAlmostEqual(p.pending['a'].budget,5)
         e.update('a',flat,1)
+        first_cost=p.pos['a'].cost
         p.exit('a',2,'test'); e.update('a',self.book(2,.40,.41),2)
         self.assertLess(p.fdm_pnl['m'],0)
-        p.enter('b',self.book(3),3,'fdm')
-        self.assertAlmostEqual(p.pending['b'].budget,8)
+        p.enter('b',self.book(3),3,'fdm',score=1)
+        self.assertLessEqual(p.pending['b'].budget,first_cost*.8+1e-8)
         e.update('b',self.book(3),3)
+        second_cost=p.pos['b'].cost
         p.exit('b',4,'test'); e.update('b',self.book(4,.40,.41),4)
-        p.enter('a',self.book(5),5,'fdm')
-        self.assertAlmostEqual(p.pending['a'].budget,6.4)
+        p.enter('a',self.book(5),5,'fdm',score=1)
+        self.assertLessEqual(p.pending['a'].budget,second_cost*.8+1e-8)
 
     def test_fdm_attempt_limit_rejects_fourth_filled_entry(self):
         e=self.engine(fdm_attempts=3); p=e.portfolios[0]

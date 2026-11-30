@@ -1,7 +1,9 @@
-Esports Quant 0.3.3 — source and package validation
+Esports Quant 0.3.4 — source and package validation
 138/138 Python unit tests passed in GitHub Actions.
 Next.js dependency-aware typecheck and production static build passed.
-Local HTTP and Chromium responsive-layout smoke tests passed; runtime and visual QA artifacts uploaded.
+Packaged-runtime HTTP and Chromium smoke tests passed from the extracted ZIP layout.
+Windows startup uses the prebuilt frontend at frontend/out and no longer requires Node.js or Bun.
+SETUP_PYTHON_WINDOWS.bat creates an isolated Python 3.11/3.12 environment and installs LightGBM, River and websockets.
 FDM defaults: maximum 3 filled attempts per binary market; each next stake is capped at 80% of the previous actual fill; stop after the first profitable closed position. No martingale.
 Legacy tapes retain their recorded FDM semantics during replay.
 PAPER ONLY. The hybrid learner is shadow-only and has no live match telemetry. Positive EV and profitability have not been established.

@@ -1,8 +1,12 @@
 import json
 import math
+import os
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from esports_quant.core import Book, Config, Engine, Market
 from esports_quant.learning import FEATURES, OnlineLearner
@@ -61,6 +65,31 @@ def synthetic_snapshot(label, index):
         "raw_prediction": p, "prediction": p, "disagreement": .1,
         "features": features, "age_bucket": index % 8,
     }
+
+
+class FakeTabPFNModel:
+    classes_ = [0, 1]
+
+    def fit(self, matrix, labels):
+        self.fit_rows = len(matrix)
+        self.fit_classes = sorted(set(int(x) for x in labels))
+        return self
+
+    def predict_proba(self, matrix):
+        return [[.45, .55] for _ in matrix]
+
+
+class FakeTabPFNClassifier:
+    versions = []
+
+    @classmethod
+    def create_default_for_version(cls, version):
+        cls.versions.append(version)
+        return FakeTabPFNModel()
+
+
+class FakeTabPFNVersion:
+    V3 = "v3"
 
 
 class HybridLearnerTests(unittest.TestCase):
@@ -213,6 +242,37 @@ class HybridLearnerTests(unittest.TestCase):
             self.assertTrue(0 <= learner.lgbm.predict(
                 [[0.0 for _ in FEATURES]]
             )[0] <= 1)
+
+    def test_tabpfn3_optional_training_and_model_persistence(self):
+        with tempfile.TemporaryDirectory() as root:
+            tabpfn_module = types.ModuleType("tabpfn")
+            tabpfn_module.TabPFNClassifier = FakeTabPFNClassifier
+            constants_module = types.ModuleType("tabpfn.constants")
+            constants_module.ModelVersion = FakeTabPFNVersion
+            FakeTabPFNClassifier.versions = []
+            with patch.dict(os.environ, {"QUANT_ENABLE_TABPFN": "1"}), patch.dict(
+                sys.modules, {"tabpfn": tabpfn_module, "tabpfn.constants": constants_module}
+            ):
+                path = Path(root) / "learning_model_v3.json"
+                learner = OnlineLearner(path, enabled=True)
+                records = []
+                for index in range(15):
+                    label = index % 2
+                    records.append({
+                        "market": f"m-{index}", "event": f"event-{index}",
+                        "game": "CS2", "kind": "map", "resolved_at": float(index),
+                        "label": label,
+                        "snapshots": [synthetic_snapshot(label, index * 2),
+                                      synthetic_snapshot(label, index * 2 + 1)],
+                    })
+                learner._train_tabpfn(records, records[:10], records[10:], 15)
+                self.assertEqual(learner.tabpfn_status, "ready")
+                self.assertIsNotNone(learner.tabpfn_model)
+                self.assertTrue((Path(root) / "learning_tabpfn_v3.pkl").is_file())
+                self.assertEqual(FakeTabPFNClassifier.versions, ["v3", "v3"])
+                restored = OnlineLearner(path, enabled=True)
+                self.assertEqual(restored.tabpfn_status, "loaded")
+                self.assertIsNotNone(restored.tabpfn_model)
 
     def test_report_exposes_adaptive_ensemble_and_drift(self):
         report = OnlineLearner(enabled=True).report()

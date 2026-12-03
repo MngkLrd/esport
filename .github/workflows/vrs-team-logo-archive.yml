@@ -1,0 +1,43 @@
+name: Build VRS Top 100 team logo archive
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - work/vrs-logo-refresh-2026-12-03
+    paths:
+      - "scripts/build-vrs-team-logo-archive.py"
+      - ".github/workflows/vrs-team-logo-archive.yml"
+      - "src/vrs.ts"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install image processing dependencies
+        run: python -m pip install --disable-pip-version-check requests pillow cairosvg
+
+      - name: Download current HLTV team logos for the repository VRS snapshot
+        run: python scripts/build-vrs-team-logo-archive.py
+
+      - name: Upload ready-to-use ZIP and audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: VRS_Top100_Logos_2026-09-07
+          path: |
+            VRS_Top100_Logos_2026-09-07.zip
+            VRS_Top100_Logos_2026-09-07/
+          if-no-files-found: error
+          retention-days: 30

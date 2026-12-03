@@ -1,0 +1,43 @@
+name: Build latest Valve VRS Top 100 team logo archive
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - work/vrs-logo-refresh-2026-12-03
+    paths:
+      - "scripts/build-vrs-latest-team-logo-archive.py"
+      - "scripts/vrs-hltv-logo-fallbacks-2026-11-02.json"
+      - ".github/workflows/vrs-latest-team-logo-archive.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install image processing dependencies
+        run: python -m pip install --disable-pip-version-check requests pillow cairosvg
+
+      - name: Download verified current team logos
+        run: python scripts/build-vrs-latest-team-logo-archive.py
+
+      - name: Upload ready-to-use ZIP and source audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: VRS_Top100_Logos_2026-11-02
+          path: |
+            VRS_Top100_Logos_2026-11-02.zip
+            VRS_Top100_Logos_2026-11-02/
+          if-no-files-found: error
+          retention-days: 30

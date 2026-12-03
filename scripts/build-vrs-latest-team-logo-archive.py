@@ -32,7 +32,7 @@ def read_top100(session: requests.Session) -> list[dict[str, object]]:
     response = session.get(VRS_URL, timeout=45)
     response.raise_for_status()
     rows = re.findall(
-        r'^\\|\\s*(\\d+)\\s*\\|\\s*(\\d+)\\s*\\|\\s*([^|]+?)\\s*\\|',
+        r'^\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|',
         response.text,
         flags=re.MULTILINE,
     )
